@@ -42,7 +42,7 @@ Python, Linux, Windows Sysmon, AWS CloudTrail, MITRE ATT&CK, incident documentat
 
 ## Professional Background
 
-I currently serve as a Security Officer with Valley Health System, supporting building security operations and incident documentation. Previously, I worked as a Security Supervisor with Elite Investigations, helping coordinate security staff, CCTV monitoring, access control, alarm triage, and first-responder communication. I am pursuing opportunities in SOC and GSOC analysis.
+I work in healthcare security, supporting building security operations and incident documentation. Previously, I worked as a Security Supervisor with Elite Investigations, helping coordinate security staff, CCTV monitoring, access control, alarm triage, and first-responder communication. I am pursuing opportunities in SOC and GSOC analysis.
 
 ## Portfolio Guide
 
