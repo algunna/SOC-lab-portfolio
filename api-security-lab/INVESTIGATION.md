@@ -8,7 +8,7 @@ Use only the generated synthetic lab dataset. The API is intentionally isolated 
 
 1. Run the test suite and demo as described in the [README](README.md).
 2. Inspect `results.json`: verify eight expected and actual HTTP statuses agree.
-3. Inspect `audit.json`: check whether the bounded ring has dropped any records; if so, explicitly mark the evidence incomplete.
+3. Inspect `audit.json`: check whether the bounded buffer has dropped any records; if so, explicitly mark the evidence incomplete. Inspect per-actor rate_limit_counts: total counts all throttled requests; suppressed counts repeats intentionally aggregated rather than exported as separate immutable alerts. Do not infer attack magnitude from alert count alone.
 4. Inspect `alerts.jsonl` and run existing SOC ingestion. Confirm counts and keep the alert IDs as evidence references.
 5. Correlate by actor, time and fixed rule. Authentication failures, object authorization denials, admin privilege denials, AI policy denial and rate limiting are related training leads, not proof of compromise.
 6. Record alternative explanations (expired credential, incorrect case reference, mistaken role, a safe policy evaluation or excessive legitimate requests). Privileged escalation or account blocking is not automatically performed.
