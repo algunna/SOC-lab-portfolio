@@ -4,6 +4,8 @@ Notable portfolio changes are documented here. Entries describe **merged feature
 
 ## Unreleased
 
+- Added a five-project enterprise security training track with offline synthetic Linux/AWS posture checks, network exposure comparison, scoped Windows authentication detection, Markdown assessment reporting, regression tests and separate owner verification runbooks (PR pending). No live system changes or real assessment evidence.
+
 - Fixed authentication burst false leads from stale failures, unrelated accounts, repeated successes and below-threshold intervening successes; added scoped five-minute text-log correlation and adversarial sequence tests.
 
 - Fixed quote-related misses and command/script-argument false indicators in both PowerShell hunters using a shared host-flag heuristic and a 14-case regression matrix.

@@ -1,0 +1,148 @@
+{
+  "scenario_id": "training-001",
+  "synthetic": true,
+  "linux": {
+    "host": "linux-lab",
+    "effective_sshd": {
+      "PermitRootLogin": "yes",
+      "PasswordAuthentication": "yes"
+    },
+    "firewall_active": false,
+    "automatic_security_updates": true
+  },
+  "network": {
+    "expected_hosts": [
+      {
+        "address": "192.0.2.10",
+        "name": "linux-lab",
+        "allowed_tcp": [
+          22
+        ]
+      },
+      {
+        "address": "192.0.2.20",
+        "name": "windows-lab",
+        "allowed_tcp": []
+      }
+    ],
+    "observed_hosts": [
+      {
+        "address": "192.0.2.10",
+        "open_tcp": [
+          22,
+          8080
+        ]
+      },
+      {
+        "address": "192.0.2.20",
+        "open_tcp": []
+      },
+      {
+        "address": "192.0.2.99",
+        "open_tcp": [
+          443
+        ]
+      }
+    ]
+  },
+  "windows_events": [
+    {
+      "id": "evt-01",
+      "timestamp": "2026-01-01T12:00:00Z",
+      "event_id": 4625,
+      "host": "windows-lab",
+      "account": "training-user",
+      "source": "192.0.2.99"
+    },
+    {
+      "id": "evt-02",
+      "timestamp": "2026-01-01T12:00:30Z",
+      "event_id": 4625,
+      "host": "windows-lab",
+      "account": "training-user",
+      "source": "192.0.2.99"
+    },
+    {
+      "id": "evt-03",
+      "timestamp": "2026-01-01T12:01:00Z",
+      "event_id": 4625,
+      "host": "windows-lab",
+      "account": "training-user",
+      "source": "192.0.2.99"
+    },
+    {
+      "id": "evt-04",
+      "timestamp": "2026-01-01T12:01:30Z",
+      "event_id": 4625,
+      "host": "windows-lab",
+      "account": "training-user",
+      "source": "192.0.2.99"
+    },
+    {
+      "id": "evt-05",
+      "timestamp": "2026-01-01T12:02:00Z",
+      "event_id": 4625,
+      "host": "windows-lab",
+      "account": "training-user",
+      "source": "192.0.2.99"
+    },
+    {
+      "id": "evt-06",
+      "timestamp": "2026-01-01T12:03:00Z",
+      "event_id": 4624,
+      "host": "windows-lab",
+      "account": "training-user",
+      "source": "192.0.2.99"
+    },
+    {
+      "id": "evt-07",
+      "timestamp": "2026-01-01T12:04:00Z",
+      "event_id": 4625,
+      "host": "windows-lab",
+      "account": "other-user",
+      "source": "192.0.2.99"
+    }
+  ],
+  "aws": {
+    "account_alias": "training-account",
+    "root_mfa": false,
+    "cloudtrail_logging": true,
+    "s3_account_public_access_block": {
+      "BlockPublicAcls": true,
+      "IgnorePublicAcls": true,
+      "BlockPublicPolicy": false,
+      "RestrictPublicBuckets": false
+    },
+    "buckets": [
+      {
+        "name": "training-bucket",
+        "encryption_configured": true
+      }
+    ]
+  },
+  "assessment": {
+    "asset": "lab-web-app",
+    "observations": [
+      {
+        "id": "OBS-01",
+        "title": "Administrative interface reachable from test segment",
+        "severity": "medium",
+        "evidence": "Synthetic service inventory record: TCP 8080 reachable.",
+        "impact": "Additional administrative exposure; authentication not evaluated.",
+        "remediation": "Restrict administrative access to the designated management segment.",
+        "verification": "Repeat the approved reachability check from both segments.",
+        "status": "observed"
+      },
+      {
+        "id": "OBS-02",
+        "title": "Missing security header in fixture response",
+        "severity": "low",
+        "evidence": "Synthetic response metadata omits the expected header.",
+        "impact": "Potential defense-in-depth gap, not proof of exploitation.",
+        "remediation": "Evaluate and apply an appropriate response-header policy.",
+        "verification": "Capture and inspect sanitized response headers.",
+        "status": "observed"
+      }
+    ]
+  }
+}

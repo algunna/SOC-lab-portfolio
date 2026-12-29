@@ -2,6 +2,10 @@
 
 Hands-on cybersecurity labs focused on SOC monitoring, detection, investigation and incident reporting. These are training projects and simulations, not production deployments.
 
+## Enterprise Security Lab — Five-Project Practical Track
+
+- [Linux hardening, network inventory, detection engineering, assessment reporting and AWS posture](./enterprise-security-lab) — reproducible synthetic lab implementation, tests and hands-on verification runbooks; live execution pending.
+
 ## Featured Projects
 
 | Project | Focus |
