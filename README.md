@@ -19,6 +19,7 @@ Hands-on cybersecurity labs focused on SOC monitoring, detection, investigation 
 | [Sigma Detection Engineering](./sigma-detection-lab) | Portable detection rules and synthetic test fixtures |
 | [Splunk SOC Hunting](./splunk-soc-hunting) | SPL searches and practical investigation playbooks |
 | [SOC Incident Case Management](./soc-incident-case-lab) | Offline investigation cases, audit history and analyst notes |
+| [API & Application Security Lab](./api-security-lab) | Isolated API controls, mock AI policy enforcement, synthetic SOC audit and alert ingestion |
 
 [AI Log Summarizer](./ai-log-summarizer) is an earlier prototype that sends redacted logs to an external AI API; it is kept for reference and is not part of the offline labs above.
 
