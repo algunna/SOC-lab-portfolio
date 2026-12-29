@@ -1,14 +1,17 @@
 """Five reproducible security labs over explicitly synthetic, offline evidence."""
 import argparse
+import importlib.util
 import ipaddress
 import json
-from collections import defaultdict, deque
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 BLOCK_FLAGS = ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
+_spec = importlib.util.spec_from_file_location("enterprise_auth_window", ROOT.parent / "scripts/auth_window.py")
+_auth = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_auth)
 
 def require(condition, message):
     if not condition:
@@ -81,26 +84,24 @@ def auth_detection(events):
         when = datetime.fromisoformat(text(e["timestamp"]).replace("Z", "+00:00"))
         require(when.utcoffset() is not None, "timezone required")
         require(type(e["event_id"]) is int, "expected integer event_id")
-        key = (text(e["host"]).casefold(), text(e["account"]).casefold(), str(ipaddress.ip_address(e["source"])))
+        host, account = (text(e[k]).strip().lower() for k in ("host", "account"))
+        require(host != "unknown" and account != "unknown", "unknown authentication identity")
+        key = (host, account, str(ipaddress.ip_address(e["source"])))
         parsed.append((when, ident, e["event_id"], key))
-    windows = defaultdict(deque)
+    windows = _auth.FailureWindow()
     result = []
-    for when, ident, event_id, key in sorted(parsed):
+    # Preserve supplied fixture order for identical timestamps, as the Windows
+    # hunter does. Real collectors need an independently established order.
+    for when, ident, event_id, key in sorted(parsed, key=lambda item: item[0]):
         if event_id not in (4624, 4625):
             continue
-        q = windows[key]
-        while q and when - q[0][0] > timedelta(minutes=5):
-            q.popleft()
-        if event_id == 4625:
-            q.append((when, ident))
-            if len(q) == 5:
-                result.append({"rule":"failed-auth-burst","status":"review","attack_hypothesis":"T1110",
-                               "host":key[0],"account":key[1],"source":key[2],"event_ids":[item[1] for item in q]})
-        else:
-            if len(q) >= 5:
-                result.append({"rule":"success-after-failed-auth-burst","status":"review","attack_hypothesis":"T1110",
-                               "host":key[0],"account":key[1],"source":key[2],"event_ids":[item[1] for item in q] + [ident]})
-            q.clear()
+        match = windows.observe(key, when, event_id == 4625, ident)
+        if match:
+            kind, evidence = match
+            rule = "failed-auth-burst" if kind == "burst" else "success-after-failed-auth-burst"
+            result.append({"rule": rule, "status": "review", "attack_hypothesis": "T1110",
+                           "host": key[0], "account": key[1], "source": key[2],
+                           "event_ids": evidence + ([ident] if kind == "success" else [])})
     return result
 
 def aws_posture(data):

@@ -2,11 +2,23 @@ name: Enterprise security lab
 on:
   pull_request:
     paths:
+      - 'scripts/auth_window.py'
+      - 'windows-threat-hunting-lab/**'
+      - 'soc-event-contract/**'
+      - 'soc-event-ingestion/**'
+      - 'soc-incident-correlation/**'
+      - 'soc-command-center/**'
       - 'enterprise-security-lab/**'
       - '.github/workflows/enterprise-security-lab.yml'
   push:
     branches: [main]
     paths:
+      - 'scripts/auth_window.py'
+      - 'windows-threat-hunting-lab/**'
+      - 'soc-event-contract/**'
+      - 'soc-event-ingestion/**'
+      - 'soc-incident-correlation/**'
+      - 'soc-command-center/**'
       - 'enterprise-security-lab/**'
       - '.github/workflows/enterprise-security-lab.yml'
 permissions:
@@ -19,7 +31,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install -r soc-event-contract/requirements.txt
       - run: python -m unittest discover -s enterprise-security-lab/tests -v
       - run: python enterprise-security-lab/lab.py --output "$RUNNER_TEMP/enterprise-report.json"
       - run: python enterprise-security-lab/lab.py --format assessment-md --output "$RUNNER_TEMP/enterprise-assessment.md"
       - run: diff -u enterprise-security-lab/examples/assessment-report.md "$RUNNER_TEMP/enterprise-assessment.md"
+      - run: python enterprise-security-lab/network_telemetry.py --out "$RUNNER_TEMP/enterprise-network.json"
+      - run: python enterprise-security-lab/to_soc_alerts.py --out "$RUNNER_TEMP/enterprise-alerts.jsonl"
+      - run: python soc-event-ingestion/src/batch_health.py "$RUNNER_TEMP/enterprise-alerts.jsonl" --out-dir "$RUNNER_TEMP/enterprise-batch"
+      - run: python soc-command-center/src/adapter.py --batch-dir "$RUNNER_TEMP/enterprise-batch" --out "$RUNNER_TEMP/enterprise-dashboard.json"
