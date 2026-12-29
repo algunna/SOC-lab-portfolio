@@ -23,12 +23,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r api-security-lab/requirements-lock.txt
-      - run: python -m unittest discover -s api-security-lab/tests -v
-      - run: python api-security-lab/demo.py --out-dir "$RUNNER_TEMP/api-training-output"
-      - run: python soc-event-ingestion/src/ingest.py "$RUNNER_TEMP/api-training-output/alerts.jsonl" --out "$RUNNER_TEMP/api-training-output/ingestion.json"
+      - run: python -m venv "$RUNNER_TEMP/api-venv"
+      - run: '"$RUNNER_TEMP/api-venv/bin/python" -m pip install -r api-security-lab/requirements-lock.txt'
+      - run: '"$RUNNER_TEMP/api-venv/bin/python" -m pip check'
+      - run: '"$RUNNER_TEMP/api-venv/bin/python" api-security-lab/check_lock.py'
+      - run: '"$RUNNER_TEMP/api-venv/bin/python" -m unittest discover -s api-security-lab/tests -v'
+      - run: '"$RUNNER_TEMP/api-venv/bin/python" api-security-lab/demo.py --out-dir "$RUNNER_TEMP/api-training-output"'
+      - run: '"$RUNNER_TEMP/api-venv/bin/python" soc-event-ingestion/src/ingest.py "$RUNNER_TEMP/api-training-output/alerts.jsonl" --out "$RUNNER_TEMP/api-training-output/ingestion.json"'
       - run: python -c 'import json,os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"api-training-output"/"ingestion.json"; assert json.loads(p.read_text())["counts"] == {"accepted":5,"rejected":0,"duplicates":0}'
   dependency-audit:
+    needs: security-regression
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
