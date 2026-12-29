@@ -23,3 +23,6 @@
 - Analyst explanation (in your own words):
 
 Do not publish mock evidence as a screenshot or live outcome. Do not commit real secrets, patient/customer data, internal employer details, cloud identifiers or private IP inventory. A separate independent review and authorized evidence are required for any accuracy claim.
+
+
+Synthetic integration evidence: the five-track fixture projects 11 alerts into the existing sealed batch and read-only dashboard (10 unverified candidates, zero cases). The synthetic Zeek-shaped fixture separately exercises two DNS joins, one unmatched record and response-code counts. Neither is a personal hands-on PCAP capture or proof of real infrastructure. Keep both evidence lanes separate.

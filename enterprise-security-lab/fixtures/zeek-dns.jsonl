@@ -1,0 +1,3 @@
+{"ts":1767268800.01,"uid":"TRAINING-01","id.orig_h":"192.0.2.20","id.resp_h":"192.0.2.10","query":"service.example","rcode_name":"NOERROR"}
+{"ts":1767268800.02,"uid":"TRAINING-01","id.orig_h":"192.0.2.20","id.resp_h":"192.0.2.10","query":"missing.example","rcode_name":"NXDOMAIN"}
+{"ts":1767268802.0,"uid":"TRAINING-UNMATCHED","id.orig_h":"192.0.2.20","id.resp_h":"192.0.2.10","query":"other.example","rcode_name":"NOERROR"}

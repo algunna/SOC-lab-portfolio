@@ -2,6 +2,7 @@ name: Windows Threat Hunting Lab
 on:
   pull_request:
     paths:
+      - 'scripts/auth_window.py'
       - 'scripts/powershell_flags.py'
       - 'tests/test_powershell_flags.py'
       - 'tests/fixtures/powershell_host_flags.json'
@@ -10,6 +11,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'scripts/auth_window.py'
       - 'scripts/powershell_flags.py'
       - 'tests/test_powershell_flags.py'
       - 'tests/fixtures/powershell_host_flags.json'

@@ -1,6 +1,7 @@
 {
   "scenario_id": "training-001",
   "synthetic": true,
+  "posture_snapshot_at": "2026-01-01T12:05:00Z",
   "linux": {
     "host": "linux-lab",
     "effective_sshd": {
