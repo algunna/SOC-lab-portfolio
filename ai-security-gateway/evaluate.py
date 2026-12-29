@@ -1,15 +1,18 @@
 """Evaluate transparent lexical rules against a small, hand-labeled synthetic fixture."""
+import argparse
 import json
 from pathlib import Path
 from gateway import suspicious_instruction
 
 def evaluate(path=None):
     rows=json.loads((path or Path(__file__).parent/"fixtures"/"instruction_eval.json").read_text(encoding="utf-8"))
+    if type(rows) is not list or not rows:
+        raise ValueError("evaluation fixture must be nonempty list")
     counts=dict(TP=0,FP=0,TN=0,FN=0)
     results=[]
     seen=set()
     for row in rows:
-        if set(row)!={"id","label","text"} or type(row["label"]) is not bool or type(row["text"]) is not str or row["id"] in seen:
+        if type(row) is not dict or set(row)!={"id","label","text"} or type(row["label"]) is not bool or type(row["text"]) is not str or type(row["id"]) is not str or not row["id"] or row["id"] in seen:
             raise ValueError("invalid evaluation fixture")
         seen.add(row["id"])
         predicted=suspicious_instruction(row["text"])
@@ -23,4 +26,7 @@ def evaluate(path=None):
             "limitation":"Hand-labeled, small, non-independent illustrative fixture; no real-model accuracy claim."}
 
 if __name__=="__main__":
-    print(json.dumps(evaluate(),indent=2))
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture",type=Path)
+    args=parser.parse_args()
+    print(json.dumps(evaluate(args.fixture),indent=2))

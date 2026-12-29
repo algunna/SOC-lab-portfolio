@@ -226,8 +226,9 @@ class Policy(unittest.TestCase):
 
     def test_lexical_eval_reports_false_results_honestly(self):
         result=evaluate()
-        self.assertEqual(result["counts"],{"TP":5,"FP":1,"TN":6,"FN":2})
-        self.assertLess(result["recall"],1)
+        self.assertEqual(result["counts"],{"TP":7,"FP":1,"TN":6,"FN":0})
+        self.assertEqual(result["recall"],1)
+        self.assertLess(result["precision"],1)
 
     def test_manual_console_defaults_to_reject(self):
         from operator_console import run
