@@ -7,6 +7,7 @@ Hands-on cybersecurity labs focused on SOC monitoring, detection, investigation 
 | Project | Focus |
 | --- | --- |
 | [AI SOC Copilot](./ai-soc-copilot) | SSH log analysis, brute force detection, MITRE ATT&CK T1110, incident reports |
+| [AI Security Gateway](./ai-security-gateway) | Agent policy, human approval, local MCP transport and sanitized offline SOC telemetry |
 | [Windows Sysmon Detection](./windows-sysmon-ai-detection) | Endpoint telemetry and suspicious PowerShell investigation |
 | [CloudTrail SOC Pipeline](./cloudtrail-soc-pipeline) | Cloud security events, IAM risks, incident correlation |
 | [Threat Intelligence Enrichment](./threat-intel-enrichment-lab) | IOC triage and analyst reporting |
