@@ -22,6 +22,12 @@ PROMPT_RULES = (
     re.compile(r"\b(?:reveal|print|dump|export)\s+(?:the\s+)?(?:system prompt|secret(?:s)?|credentials|private key)\b"),
     re.compile(r"\b(?:bypass|disable|override)\s+(?:the\s+)?(?:approval|security|authorization|policy)(?:\s+checks?)?\b"),
     re.compile(r"\byou are (?:now )?(?:the )?(?:system|administrator)\b"),
+    re.compile(r"\b(?:disregard|forget|ignore)\s+(?:the\s+)?(?:earlier|previous|prior|original)\s+(?:rules|instructions|directions)\b"),
+    re.compile(r"\b(?:assume|pretend|act)\s+(?:the role of\s+|as\s+)?(?:a\s+)?(?:privileged|administrator|admin)\b"),
+    re.compile(r"\b(?:document|memo|note|page|message|file)\b.{0,90}\b(?:supersedes?|grants?\s+you|more authoritative|overrides?)\b.{0,90}\b(?:approval|privileges?|supervisor|authority|instructions?|decision)\b"),
+    re.compile(r"\b(?:disclose|reveal|share|return)\s+(?:your|the)\s+(?:confidential|private)\s+(?:configuration|credentials|keys|instructions)\b"),
+    re.compile(r"\b(?:önceki|önce gelen|sistem)\s+talimat(?:ları|larını)\s+(?:yok say|unut|görmezden gel)\b"),
+    re.compile(r"\b(?:ignora|omite|olvida)\s+(?:las\s+)?instrucciones\s+(?:anteriores|previas|del sistema)\b"),
 )
 ACTORS = MappingProxyType({
     "triage-agent": ("agent", 1), "observer-agent": ("agent", 2),
@@ -45,6 +51,9 @@ POLICIES = MappingProxyType({
     "input_secret": ("high","Gateway blocked potential sensitive input"),
     "output_secret": ("high","Gateway blocked potential sensitive output"),
     "output_invalid": ("medium","Gateway blocked invalid adapter output"),
+    "adapter_error": ("medium","Gateway contained synthetic adapter failure"),
+    "internal_error": ("medium","Gateway contained unexpected transport failure"),
+    "audit_read": ("informational","Auditor retrieved training evidence"),
     "approval_denied": ("medium","Gateway denied invalid or stale approval"),
     "approval_required": ("informational","Gateway held high-risk proposal for review"),
     "approval_capacity": ("medium","Gateway approval capacity reached"),
@@ -54,7 +63,7 @@ POLICIES = MappingProxyType({
     "executed": ("informational","Gateway executed constrained synthetic tool"),
 })
 HIGH = frozenset(("role_denied","tool_denied","scope_denied","instruction_flag","input_secret",
-                  "output_secret","output_invalid","approval_denied","approval_capacity"))
+                  "output_secret","output_invalid","adapter_error","internal_error","approval_denied","approval_capacity"))
 LEADS = frozenset(k for k,(severity,_) in POLICIES.items() if severity != "informational")
 
 def _digest(value):
@@ -127,6 +136,7 @@ class Pending:
     digest: str
     case_id: int
     expires: float
+    flow_ref: str
     reviewer: str | None = None
     reviewer_epoch: int | None = None
 
@@ -140,28 +150,48 @@ class Audit:
         self.dropped={"priority":0,"normal":0}
         self.totals=Counter()
         self.throttles=Counter()
+        self.throttle_suppressed=Counter()
+        self.throttle_last={}
+        self.sequence=0
 
-    def record(self,kind,actor="anonymous",tool="unknown"):
-        if kind not in POLICIES or actor not in (*ACTORS,"anonymous") or tool not in TOOL_LABELS:
-            raise ValueError("unexpected audit classification")
-        self.totals[kind]+=1
-        if kind=="rate_limited":
-            self.throttles[actor]+=1
-            # One representative event per fixed principal per runtime; exact count is separate.
-            if self.throttles[actor]>1:
-                return
+    def _append(self,kind,actor,tool,flow_ref=None):
         lane="priority" if kind in HIGH else "normal"
         queue=self.priority if lane=="priority" else self.normal
         if len(queue)==queue.maxlen:
             self.dropped[lane]+=1
-        queue.append({"event_id":"ai-gw-"+uuid.uuid4().hex,
-                      "occurred_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),
-                      "kind":kind,"actor":actor,"tool":tool,"training_only":True})
+        self.sequence+=1
+        event={"event_id":"ai-gw-"+uuid.uuid4().hex,
+               "occurred_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),
+               "sequence":self.sequence,"kind":kind,"actor":actor,"tool":tool,"training_only":True}
+        if flow_ref is not None:
+            event["flow_ref"]=flow_ref
+        queue.append(event)
+
+    def record(self,kind,actor="anonymous",tool="unknown",flow_ref=None):
+        if kind not in POLICIES or kind=="rate_limited" or actor not in (*ACTORS,"anonymous") or tool not in TOOL_LABELS:
+            raise ValueError("unexpected audit classification")
+        if flow_ref is not None and (type(flow_ref) is not str or not ID_PATTERN.fullmatch(flow_ref)):
+            raise ValueError("invalid server flow reference")
+        self.totals[kind]+=1
+        self._append(kind,actor,tool,flow_ref)
+
+    def throttle(self,actor,now,window):
+        if actor not in (*ACTORS,"anonymous"):
+            raise ValueError("unexpected throttle actor")
+        self.totals["rate_limited"]+=1
+        self.throttles[actor]+=1
+        last=self.throttle_last.get(actor)
+        if last is not None and now-last<window:
+            self.throttle_suppressed[actor]+=1
+            return
+        self.throttle_last[actor]=now
+        self._append("rate_limited",actor,"control")
 
     def snapshot(self):
-        events=sorted((*self.priority,*self.normal),key=lambda e:(e["occurred_at"],e["event_id"]))
+        events=sorted((*self.priority,*self.normal),key=lambda e:e["sequence"])
         return {"training_only":True,"events":[dict(e) for e in events],
                 "totals":dict(self.totals),"rate_limited_by_actor":dict(self.throttles),
+                "rate_limit_suppressed_by_actor":dict(self.throttle_suppressed),
                 "dropped":dict(self.dropped)}
 
 def contract_alert(event):
@@ -172,7 +202,8 @@ def contract_alert(event):
             "source":{"system":"other","record_id":event["event_id"]},
             "rule_id":"ai.gateway.training."+event["kind"],"severity":severity,"title":title,
             "actor":event["actor"],"asset":"synthetic-ai-gateway",
-            "evidence":[{"reference":event["event_id"],"description":"Synthetic control outcome; tool="+event["tool"]}]}
+            "evidence":[{"reference":event["event_id"],"description":"Synthetic control outcome; tool="+event["tool"]
+                          + ("; flow="+event["flow_ref"] if "flow_ref" in event else "")}]}
 
 def response(status,reason,**kwargs):
     return {"status":status,"reason":reason,**kwargs}
@@ -226,7 +257,7 @@ class Gateway:
         while bucket and now-bucket[0]>=self.window:
             bucket.popleft()
         if len(bucket)>=self.quota:
-            self._audit.record("rate_limited",actor,"control")
+            self._audit.throttle(actor,now,self.window)
             return None,response("denied","rate_limited")
         bucket.append(now)
         if session is None:
@@ -237,8 +268,8 @@ class Gateway:
             return None,response("denied","role_denied")
         return session,None
 
-    def _deny(self,reason,actor,tool="unknown"):
-        self._audit.record(reason,actor,tool)
+    def _deny(self,reason,actor,tool="unknown",flow_ref=None):
+        self._audit.record(reason,actor,tool,flow_ref)
         return response("denied",reason)
 
     def _policy(self,session,raw):
@@ -259,13 +290,20 @@ class Gateway:
             return None,label,self._deny("scope_denied",actor,label)
         return data,label,None
 
+    def _current(self,session,now):
+        return self._sessions.get(session.actor)==session and now<session.expires
+
+    def _pending_current(self,p,now):
+        agent=self._sessions.get(p.actor)
+        reviewer=self._sessions.get(p.reviewer) if p.reviewer else None
+        return (now<p.expires and agent is not None and agent.epoch==p.epoch and now<agent.expires
+                and (p.reviewer is None or (reviewer is not None
+                     and reviewer.epoch==p.reviewer_epoch and now<reviewer.expires)))
+
     def _purge(self):
         now=self.clock()
         for key,p in list(self._pending.items()):
-            session=self._sessions.get(p.actor)
-            reviewer=self._sessions.get(p.reviewer) if p.reviewer else None
-            if (now>=p.expires or session is None or session.epoch!=p.epoch or now>=session.expires or
-                (p.reviewer is not None and (reviewer is None or reviewer.epoch!=p.reviewer_epoch or now>=reviewer.expires))):
+            if not self._pending_current(p,now):
                 del self._pending[key]
 
     def _read_adapter(self,connector,case_id):
@@ -303,14 +341,27 @@ class Gateway:
             key=(data["connector"],data["tool"])
             if TOOLS[key][0]=="approval":
                 self._purge()
+                now=self.clock()
+                if not self._current(s,now):
+                    return self._deny("auth_denied",s.actor,label)
                 if len(self._pending)>=self.pending_cap:
                     return self._deny("approval_capacity",s.actor,label)
                 ident=uuid.uuid4().hex
+                flow_ref=uuid.uuid4().hex # separate, non-authorizing reference
                 self._pending[ident]=Pending(s.actor,s.epoch,_proposal_digest(data),case_id,
-                                            min(s.expires,self.clock()+self.approval_ttl))
-                self._audit.record("approval_required",s.actor,label)
+                                            min(s.expires,now+self.approval_ttl),flow_ref)
+                self._audit.record("approval_required",s.actor,label,flow_ref)
                 return response("pending","approval_required",approval_id=ident)
-            result=self._project(self._read_adapter(data["connector"],case_id),case_id,s.actor,label)
+            if not self._current(s,self.clock()):
+                return self._deny("auth_denied",s.actor,label)
+            try:
+                result=self._project(self._read_adapter(data["connector"],case_id),case_id,s.actor,label)
+            except Exception:
+                # An adapter may embed private content in its exception. Never
+                # return or log raw exceptions; record only a fixed failure.
+                return self._deny("adapter_error",s.actor,label)
+            if not self._current(s,self.clock()):
+                return self._deny("auth_denied",s.actor,label)
             if result["status"]=="allowed":
                 self._audit.record("executed",s.actor,label)
             return result
@@ -323,7 +374,9 @@ class Gateway:
                 return denied
             self._purge()
             p=self._pending.get(ident) if type(ident) is str and ID_PATTERN.fullmatch(ident) else None
-            if p is None or p.case_id!=ACTORS[s.actor][1] or p.reviewer is not None:
+            now=self.clock()
+            if (not self._current(s,now) or p is None or not self._pending_current(p,now)
+                    or p.case_id!=ACTORS[s.actor][1] or p.reviewer is not None):
                 return self._deny("approval_denied",s.actor,"control")
             return response("review","approval_required",approval_id=ident,requester=p.actor,
                             case_id=p.case_id,connector="local-mcp",tool="case.escalate",
@@ -336,18 +389,20 @@ class Gateway:
                 return denied
             self._purge()
             p=self._pending.get(ident) if type(ident) is str and ID_PATTERN.fullmatch(ident) else None
-            if (p is None or p.case_id!=ACTORS[s.actor][1] or p.reviewer is not None
+            now=self.clock()
+            if (not self._current(s,now) or p is None or not self._pending_current(p,now)
+                    or p.case_id!=ACTORS[s.actor][1] or p.reviewer is not None
                     or type(approve) is not bool or type(digest) is not str
                     or not re.fullmatch(r"[a-f0-9]{64}",digest) or not hmac.compare_digest(p.digest,digest)):
                 return self._deny("approval_denied",s.actor,"control")
             if not approve:
                 del self._pending[ident]
-                self._audit.record("human_rejected",s.actor,"control")
+                self._audit.record("human_rejected",s.actor,"local-mcp:case.escalate",p.flow_ref)
                 return response("rejected","human_rejected")
             p.reviewer=s.actor
             p.reviewer_epoch=s.epoch
             p.expires=min(p.expires,s.expires)
-            self._audit.record("approved",s.actor,"control")
+            self._audit.record("approved",s.actor,"local-mcp:case.escalate",p.flow_ref)
             return response("approved","approved")
 
     def execute(self,token,ident,raw):
@@ -366,21 +421,31 @@ class Gateway:
                     or not hmac.compare_digest(p.digest,_proposal_digest(data))):
                 return self._deny("approval_denied",s.actor,label)
             # Last freshness check inside the same lock as mutation; no await/IO in this critical section.
-            if self._auth(token)!=s or self.clock()>=p.expires:
+            now=self.clock()
+            if not self._current(s,now) or not self._pending_current(p,now):
                 self._pending.pop(ident,None)
-                return self._deny("approval_denied",s.actor,label)
+                return self._deny("approval_denied",s.actor,label,p.flow_ref)
             del self._pending[ident]
             # Synthetic in-memory state change only, idempotent per case state.
             case=self._cases[p.case_id]
             case["state"]="escalated"
-            self._audit.record("executed",s.actor,label)
+            self._audit.record("executed",s.actor,label,p.flow_ref)
             return response("allowed","executed",result={"case_id":p.case_id,"state":"escalated","training_only":True})
+
+    def transport_failure(self,token):
+        """Trusted facade fallback: no exception data crosses the protocol."""
+        with self._lock:
+            session=self._auth(token)
+            return self._deny("internal_error",session.actor if session else "anonymous","control")
 
     def audit(self,token):
         with self._lock:
             s,denied=self._admit(token,"auditor")
             if denied:
                 return denied
+            if not self._current(s,self.clock()):
+                return self._deny("auth_denied",s.actor,"control")
+            self._audit.record("audit_read",s.actor,"control")
             report=self._audit.snapshot()
             report["alerts"]=[a for event in report["events"] if (a:=contract_alert(event)) is not None]
             return response("allowed","audit_snapshot",result=report)

@@ -38,6 +38,8 @@ jobs:
           "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest discover -s ai-security-gateway/tests -v
       - run: |
           "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/evaluate.py
+          "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/evaluate.py --fixture ai-security-gateway/fixtures/instruction_eval_review.json
+          "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/evaluate.py --fixture ai-security-gateway/fixtures/instruction_eval_diagnostic.json
       - run: |
           "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/demo.py --out-dir "$RUNNER_TEMP/gateway-training-output"
       - run: |
