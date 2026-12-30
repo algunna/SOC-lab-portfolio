@@ -1,5 +1,6 @@
 import copy
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ sys.path.insert(0, str(LAB))
 from dashboard import render
 from evaluate import evaluate
 from fusion import InputError, analyze, digest, load_events, normalized, MAX_BYTES, MAX_ROWS
-from run import record_review, replay
+from run import record_review, replay, verified_replay
 
 FIXTURE = LAB / "fixtures/events.jsonl"
 
@@ -222,28 +223,199 @@ class FusionTests(unittest.TestCase):
         report = analyze(FIXTURE)
         finding = report["findings"][0]["id"]
         output = self.root / "review.json"
+        run_dir = self.root / "run"
+        replay(FIXTURE, run_dir)
+        snapshot = json.loads((run_dir / "command-center.json").read_text())
+        candidate = next(c for c in snapshot["candidates"] if finding in c["alert_ids"])
+        review_args = {"replay_dir": run_dir, "expected_report_sha256": digest(report)}
         reason = "Synthetic badge status needs verification."
-        commitment = digest({"report": digest(report), "finding": finding, "decision": "needs_more_evidence", "reason": reason})
+        commitment = digest({"report": digest(report), "finding": finding, "candidate": candidate["candidate_id"], "candidate_sha256": digest(candidate), "decision": "needs_more_evidence", "reason": reason})
         responses = iter(["needs_more_evidence", reason, "REVIEW " + commitment])
-        r = record_review(FIXTURE, finding, output, read=lambda _: next(responses), display=lambda _: None)
+        r = record_review(FIXTURE, finding, output, **review_args, read=lambda _: next(responses), display=lambda _: None)
         self.assertEqual(r["review_commitment"], commitment)
         self.assertEqual(r["report_sha256"], digest(report))
+        self.assertEqual(r["candidate_sha256"], digest(candidate))
+        self.assertEqual(r["snapshot_sha256"], digest(snapshot))
         self.assertFalse(r["official_case_created"])
         self.assertEqual(json.loads(output.read_text()), r)
         with self.assertRaises(ValueError):
-            record_review(FIXTURE, finding, output, read=lambda _: self.fail("must not prompt"))
+            record_review(FIXTURE, finding, output, **review_args, read=lambda _: self.fail("must not prompt"))
 
     def test_bad_review_does_not_write(self):
-        finding = analyze(FIXTURE)["findings"][0]["id"]
+        report = analyze(FIXTURE)
+        finding = report["findings"][0]["id"]
         output = self.root / "review.json"
+        run_dir = self.root / "run"
+        replay(FIXTURE, run_dir)
+        review_args = {"replay_dir": run_dir, "expected_report_sha256": digest(report)}
         for vals in (["wrong"], ["close_benign", "short"], ["close_benign", "Synthetic review reason", "REVIEW wrong"]):
             responses = iter(vals)
             with self.assertRaises(ValueError):
-                record_review(FIXTURE, finding, output, read=lambda _: next(responses), display=lambda _: None)
+                record_review(FIXTURE, finding, output, **review_args, read=lambda _: next(responses), display=lambda _: None)
             self.assertFalse(output.exists())
         with self.assertRaises(ValueError):
-            record_review(FIXTURE, "unknown", output, read=lambda _: self.fail("must not prompt"))
+            record_review(FIXTURE, "unknown", output, **review_args, read=lambda _: self.fail("must not prompt"))
         self.assertFalse(output.exists())
+
+
+    def test_alias_denials_do_not_create_a_high_lead(self):
+        rows = self.subset(1)
+        first = rows[0]
+        report = analyze(self.save([first, self.changed(first, id="lab-alias-1"),
+                                    self.changed(first, id="lab-alias-2"), rows[-1]]))
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["record_count"], 4)
+        self.assertTrue(any("multiplicity unknown" in n["reason"] for n in report["coverage_notes"]))
+
+    def test_aliases_do_not_hide_real_distinguishable_denials(self):
+        rows = self.subset(1)
+        report = analyze(self.save(rows + [self.changed(rows[0], id="lab-copy")]))
+        self.assertEqual(len(report["findings"]), 1)
+        self.assertTrue(any("multiplicity unknown" in n["reason"] for n in report["coverage_notes"]))
+
+    def test_uncertainty_references_are_resolvable_and_not_alerts(self):
+        report = analyze(FIXTURE)
+        record_map = {e["record"]["id"]: e for e in report["records"]}
+        self.assertEqual(len(record_map), 40)
+        for e in record_map.values():
+            self.assertEqual(e["sha256"], digest(e["record"]))
+        for note in report["coverage_notes"] + report["suppressions"]:
+            self.assertIn(note["anchor"], note["evidence_ids"])
+            self.assertTrue(set(note["evidence_ids"]) <= record_map.keys())
+        self.assertTrue(any("Conflicting" in n["reason"] and n["anchor"] == "lab-10-alarm" for n in report["coverage_notes"]))
+        self.assertTrue(any("visibility unknown" in n["reason"] and n["anchor"] == "lab-11-alarm" for n in report["coverage_notes"]))
+        self.assertEqual(len(normalized(report)), 5)
+
+    def test_tied_health_visible_without_invented_outage(self):
+        rows = self.subset(8)
+        rows[0]["ts"] = rows[1]["ts"]
+        report = analyze(self.save(rows))
+        self.assertEqual(report["findings"], [])
+        self.assertTrue(any("ordering unknown" in n["reason"] for n in report["coverage_notes"]))
+
+    def test_report_digest_and_candidate_shown_in_dashboard(self):
+        run_dir = self.root / "run"
+        result = replay(FIXTURE, run_dir)
+        report, snapshot = verified_replay(FIXTURE, run_dir, result["report_sha256"])
+        page = (run_dir / "dashboard.html").read_text()
+        self.assertIn(digest(report), page)
+        self.assertIn("Coverage and uncertainty", page)
+        self.assertIn("All accepted synthetic records", page)
+        for candidate in snapshot["candidates"]:
+            self.assertIn(candidate["candidate_id"], page)
+        self.assertIn("reader-alpha", page)
+
+    def test_stale_selected_report_rejected_before_prompt(self):
+        source = self.save(self.events)
+        run_dir = self.root / "run"
+        result = replay(source, run_dir)
+        finding = analyze(source)["findings"][0]["id"]
+        self.save(self.events[:-1])  # same finding, different complete source
+        with self.assertRaises(ValueError):
+            record_review(source, finding, self.root / "review.json", replay_dir=run_dir,
+                          expected_report_sha256=result["report_sha256"], read=lambda _: self.fail("prompted"))
+        self.assertFalse((self.root / "review.json").exists())
+
+    def test_source_change_during_review_rejected(self):
+        source = self.save(self.events)
+        run_dir = self.root / "run"
+        result = replay(source, run_dir)
+        finding = analyze(source)["findings"][0]["id"]
+        def respond(prompt):
+            if prompt.startswith("Disposition"):
+                return "needs_more_evidence"
+            if prompt.startswith("Reason"):
+                return "Check authorized synthetic records."
+            self.save(self.events[:-1])
+            return "REVIEW " + prompt.split()[2]
+        with self.assertRaises(ValueError):
+            record_review(source, finding, self.root / "review.json", replay_dir=run_dir,
+                          expected_report_sha256=result["report_sha256"], read=respond, display=lambda _: None)
+        self.assertFalse((self.root / "review.json").exists())
+
+    def test_tampered_or_incomplete_replay_blocks_review(self):
+        run_dir = self.root / "run"
+        result = replay(FIXTURE, run_dir)
+        finding = analyze(FIXTURE)["findings"][0]["id"]
+        for path in ("fusion-report.json", "alerts.jsonl", "command-center.json", "dashboard.html",
+                     "summary.json", "sealed-soc/correlation.json"):
+            artifact = run_dir / path
+            original = artifact.read_bytes()
+            artifact.write_bytes(b"{}")
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                record_review(FIXTURE, finding, self.root / "review.json", replay_dir=run_dir,
+                              expected_report_sha256=result["report_sha256"], read=lambda _: self.fail("prompted"))
+            artifact.write_bytes(original)
+        (run_dir / "summary.json").unlink()
+        with self.assertRaises(OSError):
+            verified_replay(FIXTURE, run_dir, result["report_sha256"])
+        self.assertFalse((self.root / "review.json").exists())
+
+    def test_changed_dashboard_during_review_rejected(self):
+        run_dir = self.root / "run"
+        result = replay(FIXTURE, run_dir)
+        finding = analyze(FIXTURE)["findings"][0]["id"]
+        def respond(prompt):
+            if prompt.startswith("Disposition"):
+                return "needs_more_evidence"
+            if prompt.startswith("Reason"):
+                return "Check authorized synthetic records."
+            with (run_dir / "dashboard.html").open("a") as stream:
+                stream.write("<!-- changed -->")
+            return "REVIEW " + prompt.split()[2]
+        with self.assertRaises(ValueError):
+            record_review(FIXTURE, finding, self.root / "review.json", replay_dir=run_dir,
+                          expected_report_sha256=result["report_sha256"], read=respond, display=lambda _: None)
+        self.assertFalse((self.root / "review.json").exists())
+
+    def test_actual_cli_review_then_separate_case_promotion(self):
+        run_dir = self.root / "run"
+        result = replay(FIXTURE, run_dir)
+        report, snapshot = verified_replay(FIXTURE, run_dir, result["report_sha256"])
+        finding = report["findings"][0]["id"]
+        candidate = next(c for c in snapshot["candidates"] if finding in c["alert_ids"])
+        review = self.root / "review.json"
+        decision = "escalate_for_review"
+        reason = "Synthetic evidence needs coordinated review."
+        commitment = digest({"report": digest(report), "finding": finding,
+                             "candidate": candidate["candidate_id"], "candidate_sha256": digest(candidate),
+                             "decision": decision, "reason": reason})
+        cli = [sys.executable, str(LAB / "run.py"), "review", "--replay-dir", str(run_dir),
+               "--report-sha256", result["report_sha256"], "--finding", finding, "--out", str(review)]
+        output = subprocess.run(cli, input=f"{decision}\n{reason}\nREVIEW wrong\n", text=True, capture_output=True)
+        self.assertEqual(output.returncode, 2)
+        self.assertFalse(review.exists())
+        output = subprocess.run(cli, input=f"{decision}\n{reason}\nREVIEW {commitment}\n", text=True, capture_output=True)
+        self.assertEqual(output.returncode, 0, output.stderr)
+        self.assertFalse(json.loads(review.read_text())["official_case_created"])
+        self.assertEqual(snapshot["cases"], [])
+        db = self.root / "training.sqlite"
+        promote = [sys.executable, str(LAB.parent / "soc-case-promotion/src/promote.py"),
+                   "--batch-dir", str(run_dir / "sealed-soc"), "--db", str(db),
+                   "--candidate-id", candidate["candidate_id"], "--analyst", "synthetic-training-reviewer"]
+        before = {p.name: p.read_bytes() for p in (run_dir / "sealed-soc").iterdir()}
+        self.assertNotEqual(subprocess.run(promote, capture_output=True).returncode, 0)
+        self.assertFalse(db.exists())
+        self.assertEqual(subprocess.run(promote + ["--approve"], capture_output=True).returncode, 0)
+        self.assertNotEqual(subprocess.run(promote + ["--approve"], capture_output=True).returncode, 0)
+        db_before = db.read_bytes()
+        case_out = self.root / "case-snapshot.json"
+        subprocess.run([sys.executable, str(LAB.parent / "soc-command-center/src/adapter.py"),
+                        "--batch-dir", str(run_dir / "sealed-soc"), "--cases-db", str(db),
+                        "--out", str(case_out)], check=True, capture_output=True)
+        cases = json.loads(case_out.read_text())["cases"]
+        self.assertEqual([(c["severity"], c["status"]) for c in cases], [("high", "open")])
+        self.assertEqual(db.read_bytes(), db_before)
+        self.assertEqual({p.name: p.read_bytes() for p in (run_dir / "sealed-soc").iterdir()}, before)
+
+    def test_sealed_batch_cannot_be_review_output(self):
+        run_dir = self.root / "run"
+        result = replay(FIXTURE, run_dir)
+        finding = analyze(FIXTURE)["findings"][0]["id"]
+        with self.assertRaises(ValueError):
+            record_review(FIXTURE, finding, run_dir / "sealed-soc/review.json", replay_dir=run_dir,
+                          expected_report_sha256=result["report_sha256"], read=lambda _: self.fail("prompted"))
+        self.assertFalse((run_dir / "sealed-soc/review.json").exists())
 
 if __name__ == "__main__":
     unittest.main()

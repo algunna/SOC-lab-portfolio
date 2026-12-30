@@ -8,7 +8,7 @@
 <div><h2>Training shift</h2><p id="shift-status" class="muted">Choose a scenario and start a fictional event stream.</p></div>
 <div class="shift-actions"><label>Scenario<select id="scenario"><option value="mixed">Mixed shift</option><option value="identity">Identity desk</option><option value="facilities">Facilities desk</option></select></label>
 <label>Replay speed<select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
-<button id="start" disabled>Start shift</button><button id="stop" class="secondary" disabled>Stop</button><a id="export" class="button secondary" href="/api/export" hidden>Export</a></div>
+<button id="start" disabled>Start shift</button><button id="stop" class="secondary" disabled>Stop</button><a id="export" class="button secondary" href="#" hidden>Export</a></div>
 </section>
 <div id="message" role="status" aria-live="polite"></div>
 <section class="metrics" aria-label="Shift metrics">
@@ -27,6 +27,7 @@
 <div id="history"></div></section>
 <section class="panel feed"><div class="section-head"><h2>Event stream</h2><span class="muted">Arrival order</span></div><div id="feed" class="feed-list"><p class="empty">Waiting for synthetic events.</p></div></section>
 </div>
+<section class="panel scoring"><h2>Coverage and uncertainty</h2><div id="coverage"><p class="muted">Waiting for synthetic records.</p></div></section>
 <section class="panel scoring"><h2>Replay performance</h2><div id="score"><p class="muted">Detection results and scenario labels are revealed after the full replay. A stopped shift has no final score.</p></div></section>
 </main><footer>Local simulation only · No real footage, account records, external notifications or official cases. State is erased on restart.</footer>
 </body></html>

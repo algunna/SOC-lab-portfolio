@@ -1,4 +1,7 @@
 import http.client
+import copy
+import socket
+import tempfile
 import json
 import sys
 import threading
@@ -11,6 +14,7 @@ sys.path.insert(0, str(LIVE))
 from engine import Engine, Conflict, scenario
 from server import LocalServer
 from fusion import analyze, normalized
+from handoff import handoff
 
 class Clock:
     def __init__(self): self.at = 0
@@ -36,7 +40,7 @@ class EngineTests(unittest.TestCase):
     def test_no_early_event_or_label(self):
         self.assertEqual(self.tick(.79)["arrivals"],[])
         self.assertEqual(len(self.tick(.8)["arrivals"]),1)
-        self.assertIsNone(self.e.snapshot(include_export=True)["score"])
+        self.assertIsNone(self.e.snapshot(include_export=True, expected_run_id=self.e.snapshot()["id"])["score"])
         self.assertNotIn("labels",self.e.snapshot())
 
     def test_late_grant_withdraws_and_reopens(self):
@@ -95,9 +99,9 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(s["score"]["ever_emitted"],dict(tp=3,fp=4,tn=9,fn=2))
         self.assertEqual(s["score"]["final_active"],dict(tp=3,fp=2,tn=11,fn=2))
         self.assertEqual(s["score"]["evaluated"],18)
-        self.assertEqual(len(self.e.snapshot(include_export=True)["normalized_current_alerts"]),5)
+        self.assertEqual(len(self.e.snapshot(include_export=True, expected_run_id=self.e.snapshot()["id"])["normalized_current_alerts"]),5)
         offline=normalized(analyze(LIVE.parent / "fixtures/events.jsonl"))
-        self.assertEqual(self.e.snapshot(include_export=True)["normalized_current_alerts"],offline)
+        self.assertEqual(self.e.snapshot(include_export=True, expected_run_id=self.e.snapshot()["id"])["normalized_current_alerts"],offline)
         self.assertFalse(self.case("FUS-03:lab-09-alarm")["active"])
 
     def test_presets_and_label_counts(self):
@@ -121,6 +125,84 @@ class EngineTests(unittest.TestCase):
 
     def test_boolean_speed_invalid(self):
         with self.assertRaises(ValueError): Engine().start("mixed",True)
+
+    def test_reassessment_limit_resets_for_new_evidence(self):
+        self.tick(6.4)
+        key = "FUS-01:lab-02-login"
+        for i in range(20):
+            self.action(self.case(key), "note", "", f"Synthetic note number {i}.")
+        stale = self.case(key)
+        with self.assertRaises(Conflict):
+            self.action(stale, "note", "")
+        self.tick(7.2)
+        revised = self.case(key)
+        self.assertEqual((revised["evidence_revision"], revised["revision_actions"], revised["actions"]), (2,0,20))
+        with self.assertRaises(Conflict):
+            self.action(stale, "note", "")
+        self.action(revised, "status", "investigating")
+        self.assertEqual(len(self.case(key)["notes"]), 20)
+        self.assertEqual(self.case(key)["actions"], 21)
+
+    def test_closed_benign_requires_reopen_before_severity_change(self):
+        self.tick(3.2)
+        k = "FUS-01:lab-01-login"
+        self.action(self.case(k), "status", "closed_benign")
+        with self.assertRaises(ValueError):
+            self.action(self.case(k), "severity", "critical")
+        self.action(self.case(k), "status", "investigating")
+        self.action(self.case(k), "severity", "critical")
+
+    def test_export_requires_exact_run_and_includes_uncertainty(self):
+        state = self.tick(100)
+        with self.assertRaises(Conflict):
+            self.e.snapshot(include_export=True, expected_run_id="different")
+        exported = self.e.snapshot(include_export=True, expected_run_id=state["id"])
+        self.assertEqual(exported["export_version"], "1.1")
+        self.assertEqual(len(exported["coverage_notes"]), 5)
+        self.assertEqual(len(exported["fusion_report_sha256"]), 64)
+        self.e.start("identity", 1, state["id"])
+        with self.assertRaises(Conflict):
+            self.e.snapshot(include_export=True, expected_run_id=state["id"])
+
+    def test_rationale_raw_length_bounded(self):
+        self.tick(3.2)
+        with self.assertRaises(ValueError):
+            self.action(self.case("FUS-01:lab-01-login"), "note", "", " "*501+"synthetic reason")
+
+    def test_handoff_recomputes_completed_export_and_drops_notes(self):
+        state = self.tick(100)
+        self.action(self.case("FUS-01:lab-01-login"), "note", "", "Synthetic analyst note not an alert.")
+        exported = self.e.snapshot(include_export=True, expected_run_id=state["id"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "export.json"
+            path.write_text(json.dumps(exported))
+            result = handoff(path,root/"soc")
+            summary = result["summary"]
+            self.assertEqual([summary[k] for k in ("records","findings","soc_candidates","official_cases")],[40,5,5,0])
+            self.assertFalse(result["analyst_notes_imported"])
+            self.assertNotIn("Synthetic analyst note", (root/"soc/alerts.jsonl").read_text())
+            self.assertEqual(summary["report_sha256"],exported["fusion_report_sha256"])
+            self.assertTrue((root/"soc/sealed-soc/integrity.json").exists())
+
+    def test_handoff_rejects_partial_altered_or_injected_alerts_before_output(self):
+        state = self.tick(100)
+        base = self.e.snapshot(include_export=True, expected_run_id=state["id"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root/"export.json"
+            out = root/"soc"
+            for altered in (
+                {**base,"status":"stopped"},
+                {**base,"arrivals":base["arrivals"][:-1]},
+                {**base,"normalized_current_alerts":[]},
+                {**base,"fusion_report_sha256":"0"*64},
+                {**base,"arrivals":[{**base["arrivals"][0],"record":{"id":"not-approved"}}]+base["arrivals"][1:]},
+            ):
+                path.write_text(json.dumps(altered))
+                with self.assertRaises(ValueError):
+                    handoff(path,out)
+                self.assertFalse(out.exists())
 
 class HTTPTests(unittest.TestCase):
     def setUp(self):
@@ -168,6 +250,28 @@ class HTTPTests(unittest.TestCase):
         self.assertIn(b"GSOC Fusion",self.req("GET","/")[2])
         self.assertNotIn(b"innerHTML",self.req("GET","/app.js")[2])
 
+    def test_slow_local_connection_does_not_block_second_client(self):
+        slow=socket.create_connection(("127.0.0.1",self.s.server_port),timeout=2)
+        try:
+            slow.sendall(b"GET /api/state HTTP/1.1\r\n")
+            start=time.monotonic()
+            self.assertEqual(self.req("GET","/api/state")[0],200)
+            self.assertLess(time.monotonic()-start,1.5)
+        finally:
+            slow.close()
+
+    def test_export_is_pinned_to_shift(self):
+        h=self.auth()
+        self.assertEqual(self.req("GET","/api/export")[0],400)
+        response=self.req("POST","/api/start",{"scenario":"identity","speed":4,"previous":None},h)
+        run_id=json.loads(response[2])["state"]["id"]
+        self.assertEqual(self.req("GET","/api/export?run_id=wrong")[0],409)
+        self.assertEqual(self.req("GET","/api/export?run_id="+run_id)[0],200)
+        self.req("POST","/api/stop",{"run_id":run_id},h)
+        response=self.req("POST","/api/start",{"scenario":"identity","speed":4,"previous":run_id},h)
+        self.assertEqual(response[0],200)
+        self.assertEqual(self.req("GET","/api/export?run_id="+run_id)[0],409)
+
     def test_real_clock_stream_and_review(self):
         h=self.auth()
         status,_,data=self.req("POST","/api/start",{"scenario":"identity","speed":4,"previous":None},h)
@@ -194,12 +298,22 @@ class HTTPTests(unittest.TestCase):
             time.sleep(.08)
         self.assertEqual(state["status"],"complete")
         self.assertEqual(state["escalated_count"],1)
-        status,headers,data=self.req("GET","/api/export")
+        status,headers,data=self.req("GET","/api/export?run_id="+state["id"])
         self.assertEqual(status,200)
         self.assertIn("attachment",headers["Content-Disposition"])
         export=json.loads(data)
         self.assertEqual(export["score"]["evaluated"],6)
         self.assertEqual(export["mode"],"local_synthetic_training_not_official_cases")
         self.assertNotIn("csrf",export)
+        # Exercise the actual downloaded HTTP export, not merely a mocked projection.
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            path=root/"download.json"
+            path.write_bytes(data)
+            result=handoff(path,root/"soc")
+            self.assertEqual(result["summary"]["records"],24)
+            self.assertEqual(result["summary"]["findings"],2)
+            self.assertEqual(result["summary"]["soc_candidates"],2)
+            self.assertEqual(result["summary"]["official_cases"],0)
 
 if __name__=="__main__": unittest.main()

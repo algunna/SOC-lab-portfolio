@@ -4,6 +4,10 @@ Notable portfolio changes are documented here. Entries describe **merged feature
 
 ## Unreleased
 
+- Hardened live GSOC simulator (PR pending): run-pinned browser reviews and exports, evidence-revision action allowance, bounded HTTP workers, uncertainty display, responsive evidence cards and explicit validated completed-export handoff into the existing sealed offline SOC pipeline. No live SIEM delivery or automatic case creation.
+
+- Hardened the synthetic GSOC Fusion Center (PR pending): conservative same-second denial counting, resolvable uncertainty evidence, digest-pinned review with sealed batch revalidation, accessible mobile evidence layout and a browser/analyst-case workflow check. No live access, authenticated reviewer, or automatic case promotion.
+
 - Fixed authentication burst false leads from stale failures, unrelated accounts, repeated successes and below-threshold intervening successes; added scoped five-minute text-log correlation and adversarial sequence tests.
 
 - Fixed quote-related misses and command/script-argument false indicators in both PowerShell hunters using a shared host-flag heuristic and a 14-case regression matrix.
