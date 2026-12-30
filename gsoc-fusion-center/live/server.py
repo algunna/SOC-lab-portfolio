@@ -3,8 +3,10 @@ import argparse
 import json
 import secrets
 import socket
+import sys
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit, parse_qs
 from pathlib import Path
 
 from engine import Engine, Conflict
@@ -23,15 +25,40 @@ def unique_pairs(pairs):
         result[key] = value
     return result
 
-class LocalServer(HTTPServer):
+class LocalServer(ThreadingHTTPServer):
+    daemon_threads = True
     def __init__(self, port=8765, engine=None):
         self.engine = engine or Engine()
         self.token = secrets.token_urlsafe(32)
         self.stop_worker = threading.Event()
+        self.request_slots = threading.BoundedSemaphore(8)
         super().__init__(("127.0.0.1", port), Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.worker = threading.Thread(target=self._worker, daemon=True)
         self.worker.start()
+
+    def process_request(self, request, client_address):
+        # A slowly connected local browser must not block all other analyst requests.
+        # Bound the number of accepted HTTP workers; overload closes only the new socket.
+        if not self.request_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.request_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.request_slots.release()
+
+    def handle_error(self, request, client_address):
+        # Disconnected/aborted local requests are expected; do not emit raw tracebacks.
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, socket.timeout)):
+            print("Local HTTP request failed.", flush=True)
 
     def _worker(self):
         while not self.stop_worker.wait(0.05):
@@ -88,8 +115,16 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/state":
             state = self.server.engine.snapshot()
             self.reply(200, {"state": state, "csrf": self.server.token})
-        elif self.path == "/api/export":
-            self.reply(200, self.server.engine.snapshot(include_export=True), download=True)
+        elif self.path == "/api/export" or self.path.startswith("/api/export?"):
+            try:
+                params = parse_qs(urlsplit(self.path).query, strict_parsing=True, max_num_fields=1)
+                if set(params) != {"run_id"} or len(params["run_id"]) != 1:
+                    raise ValueError("exact run ID required")
+                self.reply(200, self.server.engine.snapshot(include_export=True, expected_run_id=params["run_id"][0]), download=True)
+            except Conflict as exc:
+                self.reply(409, {"error": str(exc)})
+            except ValueError:
+                self.reply(400, {"error": "exact run ID required"})
         else:
             self.reply(404, {"error": "not found"})
 
@@ -131,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(409, {"error": str(exc)})
         except (ValueError, UnicodeError, RecursionError, socket.timeout):
             self.reply(400, {"error": "invalid request; check fields, bounds and disposition"})
+        except (BrokenPipeError, ConnectionResetError):
+            return
         except Exception:
             self.reply(500, {"error": "local replay failed; inspect status"})
 

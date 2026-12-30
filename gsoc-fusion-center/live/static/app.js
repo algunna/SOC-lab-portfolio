@@ -10,8 +10,9 @@ const clear = el => el.replaceChildren();
 const show = (el, value) => { el.hidden = !value; };
 const time = n => n == null ? "—" : Number(n).toFixed(2) + " s";
 const pretty = value => String(value).replaceAll("_", " ");
-let state = {status:"idle"}, csrf = null, selected = null, seenVersion = null, busy = false, polling = false, online = false;
-let rendered = null, queueSignature = null, feedSignature = null, scoreSignature = null;
+let state = {status:"idle"}, csrf = null, selected = null, seenVersion = null, seenRun = null, mutationEpoch = 0, busy = false, polling = false, online = false;
+let outcomeUnknown = false;
+let rendered = null, queueSignature = null, feedSignature = null, scoreSignature = null, coverageSignature = null;
 const message = text => { $("message").textContent = text; };
 function table(headers, rows) {
   const wrap = make("div", undefined, "table-wrap"), t = make("table"), head = make("thead"), tr = make("tr");
@@ -19,7 +20,12 @@ function table(headers, rows) {
   const body = make("tbody");
   for (const row of rows) {
     const r = make("tr");
-    for (const value of row) { const cell = make("td"); cell.append(value instanceof Node ? value : document.createTextNode(String(value))); r.append(cell); }
+    for (const [i,value] of row.entries()) {
+      const cell=make("td"), label=make("span",headers[i],"mobile-label");
+      label.setAttribute("aria-hidden","true");
+      cell.append(label,value instanceof Node ? value : make("span",value));
+      r.append(cell);
+    }
     body.append(r);
   }
   t.append(body); wrap.append(t); return wrap;
@@ -36,12 +42,18 @@ function controls() {
   $("stop").disabled = !online || busy || !running;
   $("scenario").disabled = running || busy; $("speed").disabled = running || busy;
   show($("export"), Boolean(state.id));
+  if(state.id) $("export").href = "/api/export?run_id=" + encodeURIComponent(state.id);
   const c = current();
-  $("save").disabled = !online || busy || !c || state.status === "failed" || c.version !== seenVersion;
+  $("save").disabled = !online || busy || !c || state.status === "failed" || c.version !== seenVersion || state.id !== seenRun;
+  $("action").disabled = busy || !online;
+  $("rationale").disabled = busy || !online;
+  document.querySelectorAll(".queue-button").forEach(button=>{button.disabled=busy;});
 }
 function selectCase(k) {
+  if (busy || selected === k) return;
   if (selected !== k && $("rationale").value && !window.confirm("Discard the unsubmitted rationale?")) return;
   selected = k;
+  seenRun = state.id;
   seenVersion = current()?.version ?? null;
   $("rationale").value = ""; $("action").value = "note";
   rendered = null;
@@ -68,9 +80,10 @@ function renderQueue() {
 function renderFinding() {
   const c = current(), box = $("finding"), history = $("history");
   if (!c) {
-    clear(box); box.append(make("p","Select an alert to review its evidence, scope and alternative explanations.","empty"));
+    box.classList.add("empty"); clear(box); box.append(make("p","Select an alert to review its evidence, scope and alternative explanations.","empty"));
     clear(history); show($("review"), false); $("finding-tag").textContent = ""; rendered = null; return;
   }
+  box.classList.remove("empty");
   const signature = state.id + ":" + c.key + ":" + c.version;
   if (rendered !== signature) {
     rendered = signature; clear(box); clear(history);
@@ -90,12 +103,12 @@ function renderFinding() {
       const block = make("div"); block.append(make("h3",heading),make("p",description)); context.append(block);
     }
     box.append(context,make("h3",c.active ? "Evidence timeline (source UTC)" : "Historical evidence timeline (source UTC)"));
-    box.append(table(["UTC","Source","Event","Record / digest"], f.evidence.map(({record,sha256}) => {
+    box.append(table(["UTC","Asset","Subject","Event","Record / digest"], f.evidence.map(({record,sha256}) => {
       const details = make("details"); details.append(make("summary",record.id),make("code",sha256));
-      return [record.ts,record.source,pretty(record.kind),details];
+      return [record.ts,record.asset,record.subject||"—",pretty(record.kind),details];
     })));
     // Related arrival records are visible independently of the rule's selected evidence.
-    const related = state.arrivals.filter(a => f.evidence.some(e => e.record.id === a.record.id));
+    const related = state.arrivals.filter(a => (f.evidence.some(e => e.record.id === a.record.id) || c.withdrawal?.evidence_ids?.includes(a.record.id)));
     box.append(make("p","Arrival order: " + related.map(a => a.record.id + " (" + time(a.elapsed) + ")").join(" · "),"muted"));
     history.append(make("h3","Review and evidence history"));
     for (const item of [...c.history].reverse()) {
@@ -108,14 +121,19 @@ function renderFinding() {
     }
   }
   show($("review"),true);
-  const changed = c.version !== seenVersion;
+  const changed = c.version !== seenVersion || state.id !== seenRun;
   $("review-version").textContent = changed
     ? "Evidence or review changed. Acknowledge the current version before submitting."
     : "Reviewing version " + c.version + " · " + pretty(c.status);
   let ack = $("ack");
   if (changed && !ack) {
     ack = make("button","Acknowledge current version","secondary"); ack.id = "ack"; ack.type = "button";
-    ack.addEventListener("click",()=>{ seenVersion = current()?.version ?? null; render(); });
+    ack.addEventListener("click",()=>{
+      if(busy || !online)return;
+      if($("rationale").value && !window.confirm("Evidence changed. Discard the old draft and review the current evidence?")) return;
+      $("rationale").value = ""; $("action").value="note";
+      seenRun=state.id; seenVersion = current()?.version ?? null; render();
+    });
     $("review-version").after(ack);
   } else if (!changed && ack) ack.remove();
   // Prevent a stale user's option from suggesting an unsupported escalation.
@@ -149,48 +167,83 @@ function renderScore() {
   }))); details.open=Boolean(wasOpen);s.append(details);
 }
 function render() {
-  if(selected && !current()) {selected=null;seenVersion=null;rendered=null;$("rationale").value="";}
+  if(selected && !current()) {selected=null;seenVersion=null;seenRun=null;rendered=null;$("rationale").value="";}
   const received=(state.arrivals||[]).length;
   $("shift-status").textContent = state.id ? pretty(state.status)+" · "+state.scenario+" · "+time(state.elapsed)+" elapsed · "+state.speed+"×" : "Choose a scenario and start a fictional event stream.";
   $("received").textContent=received+" / "+(state.total||0); $("active").textContent=state.active_count||0;
   $("withdrawn").textContent=state.withdrawn_count||0; $("escalated").textContent=state.escalated_count||0;
   $("progress").max=state.total||1; $("progress").value=received;
+  const coverage=$("coverage"), notes=state.coverage_notes||[];
+  const signature=JSON.stringify([state.id,notes]);
+  if(signature!==coverageSignature){
+    coverageSignature=signature;coverage.replaceChildren();
+    if(!notes.length)coverage.append(make("p","No specific coverage notes yet; this does not establish safety.","muted"));
+    else for(const note of notes) coverage.append(make("p",note.rule+" · "+note.anchor+": "+note.reason+" · "+note.evidence_ids.join(", "),"muted"));
+  }
   renderQueue(); renderFinding(); renderFeed(); renderScore(); controls();
+}
+function acceptState(next) {
+  const replaced = (state.id || null) !== (next.id || null);
+  if(replaced) {
+    const hadDraft = selected !== null || Boolean($("rationale").value);
+    selected=null; seenVersion=null; seenRun=null; rendered=null;
+    $("rationale").value=""; $("action").value="note";
+    if(hadDraft)message("Shift changed. Previous selection and draft were discarded; select evidence in the current shift.");
+  }
+  state=next;
+  return replaced;
+}
+async function request(path, options) {
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),6000);
+  try { const response=await fetch(path,{...options,signal:controller.signal}); return {ok:response.ok,result:await response.json()}; }
+  finally { clearTimeout(timeout); }
 }
 async function poll() {
   if(busy||polling)return; polling=true;
+  const epoch=mutationEpoch;
   try {
-    const response=await fetch("/api/state",{cache:"no-store"});
+    const response=await request("/api/state",{cache:"no-store"});
     if(!response.ok)throw Error("Local console unavailable");
-    const result=await response.json();
-    if(!busy){const reconnected=!online;state=result.state;csrf=result.csrf;setOnline(true);if(reconnected)message("");render();}
-  }catch(e){setOnline(false);controls();message("Connection interrupted. Reviews disabled until reconnect.");}
+    const result=response.result;
+    // An in-flight GET from before a write must not roll the UI back.
+    if(!busy && epoch===mutationEpoch){
+      const reconnected=!online;const replaced=acceptState(result.state);
+      csrf=result.csrf;setOnline(true);if(reconnected&&!replaced)message(outcomeUnknown?"Connection restored. Prior action outcome unknown; inspect review history before retrying.":"");render();
+    }
+  }catch(e){
+    if(!busy && epoch===mutationEpoch){setOnline(false);controls();message("Connection interrupted. Reviews disabled until reconnect.");}
+  }
   finally{polling=false;}
 }
 async function post(path,body,onSuccess) {
   if(busy||!online||!csrf)return;
-  busy=true; controls(); message("");
+  mutationEpoch++;busy=true;outcomeUnknown=false;controls();message("");
   try{
-    const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-GSOC-Token":csrf},body:JSON.stringify(body)});
-    const result=await response.json();
+    const response=await request(path,{method:"POST",headers:{"Content-Type":"application/json","X-GSOC-Token":csrf},body:JSON.stringify(body)});
+    const result=response.result;
     if(!response.ok)throw Error(result.error||"Request refused");
-    state=result.state; if(onSuccess)onSuccess(); rendered=null; render(); message("Training action recorded.");
-  }catch(e){message(e.message);}
+    acceptState(result.state); if(onSuccess)onSuccess(); rendered=null; render(); message("Training action recorded.");
+  }catch(e){
+    // A transport error leaves the outcome unknown. Never replay a review automatically.
+    if(e.name==="AbortError" || e instanceof TypeError || e instanceof SyntaxError){outcomeUnknown=true;setOnline(false);message("Action outcome unknown. Refresh and inspect history before retrying.");}
+    else message(e.message);
+  }
   finally{busy=false;controls();await poll();}
 }
 $("start").addEventListener("click",()=>{
   if(state.id&&!window.confirm("Replace the current shift and discard its in-memory state? Export first if needed."))return;
   post("/api/start",{scenario:$("scenario").value,speed:Number($("speed").value),previous:state.id||null},()=>{
-    selected=null;seenVersion=null;$("rationale").value="";
+    selected=null;seenVersion=null;seenRun=null;$("rationale").value="";
   });
 });
 $("stop").addEventListener("click",()=>post("/api/stop",{run_id:state.id}));
 $("review").addEventListener("submit",e=>{
-  e.preventDefault();const c=current();if(!c||c.version!==seenVersion)return;
+  e.preventDefault();const c=current();if(!c||c.version!==seenVersion||state.id!==seenRun)return;
   const [action,value=""]=$("action").value.split(":");
   if(action==="status"&&value==="escalated"&&!window.confirm("Record a simulated escalation? No external action will occur."))return;
-  post("/api/review",{run_id:state.id,case_key:c.key,version:seenVersion,action,value,rationale:$("rationale").value},()=>{
-    seenVersion=current()?.version??null;$("rationale").value="";$("action").value="note";
+  post("/api/review",{run_id:seenRun,case_key:c.key,version:seenVersion,action,value,rationale:$("rationale").value},()=>{
+    seenRun=state.id;seenVersion=current()?.version??null;$("rationale").value="";$("action").value="note";
   });
 });
 poll();setInterval(poll,700);

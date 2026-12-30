@@ -7,6 +7,8 @@ on:
       - 'soc-event-ingestion/**'
       - 'soc-incident-correlation/**'
       - 'soc-command-center/**'
+      - 'soc-case-promotion/**'
+      - 'soc-incident-case-lab/**'
       - '.github/workflows/gsoc-fusion-center.yml'
   push:
     branches: [main]
@@ -16,6 +18,8 @@ on:
       - 'soc-event-ingestion/**'
       - 'soc-incident-correlation/**'
       - 'soc-command-center/**'
+      - 'soc-case-promotion/**'
+      - 'soc-incident-case-lab/**'
       - '.github/workflows/gsoc-fusion-center.yml'
 permissions:
   contents: read
@@ -33,4 +37,13 @@ jobs:
       - run: python gsoc-fusion-center/evaluate.py
       - run: python gsoc-fusion-center/run.py replay --out-dir "$RUNNER_TEMP/gsoc-training-output"
       - run: |
-          python -c 'import json,os,pathlib; d=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"gsoc-training-output/summary.json").read_text()); assert (d["records"],d["findings"],d["suppressed"],d["soc_candidates"],d["official_cases"])==(40,5,1,5,0)'
+          python -c 'import json,os,pathlib; d=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"gsoc-training-output/summary.json").read_text()); assert (d["records"],d["findings"],d["suppressed"],d["coverage_notes"],d["soc_candidates"],d["official_cases"])==(40,5,1,5,5,0)'
+      - name: Actual headless Chrome dashboard smoke (desktop and mobile viewport)
+        run: |
+          python -m pip install playwright==1.62.0
+          python gsoc-fusion-center/browser_smoke.py "$RUNNER_TEMP/gsoc-training-output" --screenshots "$RUNNER_TEMP/gsoc-screenshots" --chrome "$(command -v google-chrome)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gsoc-synthetic-dashboard
+          path: ${{ runner.temp }}/gsoc-screenshots/*.png
+          retention-days: 7

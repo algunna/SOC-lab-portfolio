@@ -10,7 +10,7 @@ from pathlib import Path
 
 LAB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LAB))
-from fusion import analyze, load_events, normalized
+from fusion import analyze, digest, load_events, normalized
 
 SCENARIOS = {"mixed": ("Mixed shift", set(range(1, 13))),
              "identity": ("Identity desk", set(range(1, 7))),
@@ -48,7 +48,7 @@ def key(f):
     return f"{f['rule']}:{f['anchor']}"
 
 def printable(value, minimum, maximum):
-    return (isinstance(value, str) and minimum <= len(value.strip()) <= maximum
+    return (isinstance(value, str) and minimum <= len(value.strip()) <= len(value) <= maximum
             and all(ch.isprintable() for ch in value))
 
 class Engine:
@@ -103,6 +103,7 @@ class Engine:
                      "severity": f["severity"], "status": "open", "first_detected": round(elapsed, 3),
                      "detection_seconds": round(max(0, elapsed - arrival[f["anchor"]]), 3),
                      "first_review": None, "notes": [], "history": [], "actions": 0,
+                     "evidence_revision": 1, "revision_actions": 0,
                      "withdrawal": None}
                 cases[k] = c
                 self._history(c, "lead_opened", elapsed, finding_id=f["id"])
@@ -110,14 +111,18 @@ class Engine:
                 self._history(c, "evidence_revised", elapsed, prior_status=c["status"],
                               prior_finding=c["finding"], prior_severity=c["severity"])
                 c.update(active=True, finding=f, severity=f["severity"], status="needs_evidence",
-                         version=c["version"]+1, withdrawal=None)
+                         version=c["version"]+1, withdrawal=None,
+                         evidence_revision=c["evidence_revision"]+1, revision_actions=0)
         for k, c in cases.items():
-            if c["active"] and k not in findings:
+            if k not in findings:
                 why = suppressions.get(k, {"reason": "current evidence no longer satisfies the rule"})
-                self._history(c, "lead_withdrawn", elapsed, prior_status=c["status"],
-                              prior_finding=c["finding"], prior_severity=c["severity"], reason=why)
-                c.update(active=False, status="needs_evidence", version=c["version"]+1,
-                         withdrawal=why)
+                if c["active"] or c["withdrawal"] != why:
+                    self._history(c, "lead_withdrawn" if c["active"] else "withdrawal_revised", elapsed,
+                                  prior_status=c["status"], prior_finding=c["finding"],
+                                  prior_severity=c["severity"], prior_withdrawal=c["withdrawal"], reason=why)
+                    c.update(active=False, status="needs_evidence", version=c["version"]+1,
+                             severity=c["finding"]["severity"], withdrawal=why,
+                             evidence_revision=c["evidence_revision"]+1, revision_actions=0)
         r["report"] = report
 
     def tick(self):
@@ -162,11 +167,11 @@ class Engine:
             c = r["cases"].get(case_key)
             if c is None or version != c["version"]:
                 raise Conflict("stale or unknown finding; refresh before review")
-            if c["actions"] >= MAX_ACTIONS:
+            if c["revision_actions"] >= MAX_ACTIONS:
                 raise Conflict("training action limit reached")
             if action == "note" and value == "":
                 pass
-            elif action == "severity" and value in SEVERITIES and c["status"] != "escalated":
+            elif action == "severity" and value in SEVERITIES and c["status"] not in ("escalated", "closed_benign"):
                 pass
             elif action == "status" and value in STATUSES:
                 if value == "escalated" and (not c["active"] or c["status"] != "investigating"):
@@ -188,10 +193,13 @@ class Engine:
                 c["first_review"] = round(max(0, at - c["first_detected"]), 3)
             c["version"] += 1
             c["actions"] += 1
+            c["revision_actions"] += 1
 
-    def snapshot(self, *, include_export=False):
+    def snapshot(self, *, include_export=False, expected_run_id=None):
         with self.lock:
             r = self.run
+            if include_export and (r is None or expected_run_id != r["id"]):
+                raise Conflict("stale or missing export shift; refresh before exporting")
             if r is None:
                 return {"status": "idle", "scenarios": {k: v[0] for k, v in SCENARIOS.items()}}
             cases = list(r["cases"].values())
@@ -201,7 +209,7 @@ class Engine:
                     "active_count": sum(c["active"] for c in cases),
                     "withdrawn_count": sum(not c["active"] for c in cases),
                     "escalated_count": sum(c["status"] == "escalated" for c in cases),
-                    "score": None}
+                    "score": None, "coverage_notes": r["report"]["coverage_notes"] if r["report"] else []}
             # Labels remain concealed until replay has completed (not stopped or failed).
             if r["status"] == "complete":
                 truth = {key(l): l["positive"] for l in r["labels"]}
@@ -220,4 +228,6 @@ class Engine:
             if include_export:
                 view["normalized_current_alerts"] = normalized(r["report"]) if r["report"] else []
                 view["mode"] = "local_synthetic_training_not_official_cases"
+                view["export_version"] = "1.1"
+                view["fusion_report_sha256"] = digest(r["report"]) if r["report"] else None
             return copy.deepcopy(view)
