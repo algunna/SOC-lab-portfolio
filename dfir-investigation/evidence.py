@@ -154,7 +154,8 @@ def parse_sources(blobs):
                         raise EvidenceError("ambiguous process identity")
                     processes.add(p)
                 rows.append({"source":name,"line":lineno,"line_sha256":sha(line),
-                             "source_sha256":sha(blobs[name]),"utc":utc(record["timestamp"]),"record":record})
+                             "source_sha256":sha(blobs[name]),"utc":utc(record["timestamp"]),
+                             "raw_line":line.decode("utf-8"),"record":record})
             except (EvidenceError, KeyError) as exc:
                 raise EvidenceError(f"invalid synthetic source {name} row {lineno}") from exc
     if not rows:

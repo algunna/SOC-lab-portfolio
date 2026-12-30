@@ -11,6 +11,7 @@ from pathlib import Path
 from evidence import (capture,verified_capture,write_new,write_json,read_file,folder,decode,
                       digest,canonical,sha,utc,EvidenceError)
 from investigate import build,normalized,evaluate
+from approval_integrity import expected_receipt,verify_approval,MARKER
 from report_view import render
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -102,6 +103,17 @@ def verify_run(out):
     s=summary(report,manifest,snapshot,html)
     if not equal(decode(read_file(out/"summary.json",8192)),s):
         raise EvidenceError("incomplete or altered run summary")
+    # A review is optional, but once present it must verify. Either approval
+    # surface requires the entire completed approval to be valid.
+    reviewed=out/"review.json"
+    approved=out/"approved-case"
+    marker=out/MARKER
+    approval_present=any(p.exists() or p.is_symlink() for p in (approved,marker))
+    if reviewed.exists() or reviewed.is_symlink() or approval_present:
+        record,candidate=verify_review(out,snapshot,s)
+        if approval_present:
+            receipt=verify_approval(out,record,candidate,snapshot,s)
+            s={**s,"approved_case":receipt}
     return report,ing,cor,snapshot,s
 
 def find_candidate(snapshot,candidate_id):
@@ -188,10 +200,13 @@ def approve(out, review_digest, approved=False):
     write_json(target/"case.json",exported)
     write_json(target/"review.json",record)
     write_json(target/"command-center.json",approved_snapshot)
-    receipt={"status":"complete","mode":"synthetic_training_case","candidate_id":candidate["candidate_id"],
-             "case_id":case_id,"review_sha256":record["review_sha256"],"report_sha256":s["report_sha256"],
-             "case_status":"open","case_count":1,"incident_confirmed":False}
+    receipt=expected_receipt(target,record,candidate,snapshot,s,completed=False)
     write_json(target/"receipt.json",receipt)
+    # Durable approval marker outside the artifact directory, written last.
+    write_json(out/MARKER,receipt)
+    _,_,_,_,verified=verify_run(out)
+    if verified.get("approved_case")!=receipt:
+        raise EvidenceError("completed approval verification failed")
     return receipt
 
 def main():

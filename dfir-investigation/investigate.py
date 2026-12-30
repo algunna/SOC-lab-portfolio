@@ -45,7 +45,7 @@ def build(blobs, timeline=None, *, tuned=True, manifest=None):
             content["hypothesis"]+=" Baseline does not check scoped change records."
         identity="dfir-lead-"+digest([rule,r["id"],checks])[:32]
         findings.append({"id":identity,"rule":rule,"anchor":r["id"],"occurred_at":ordered[-1]["utc"],
-                         "asset":r["asset"],"subject":r["subject"],"session":r["session"],"classification":"unverified",
+                         "asset":r["asset"],"subject":r["subject"],"session":r["session"],"process":r["process"],"classification":"unverified",
                          **content,"evidence":checks})
     for p in rows:
         r=p["record"]
@@ -82,6 +82,21 @@ def build(blobs, timeline=None, *, tuned=True, manifest=None):
             add("DFIR-02",p,[p,file,network],file["record"]["artifact"])
         elif connections:
             coverage.append({"anchor":r["id"],"reason":"unreviewed connection lacks earlier linked hash-matching file observation; no file transfer inference"})
+    # Start from connections as well as from processes. Missing context is a
+    # coverage gap, not a new detection or evidence of malicious activity.
+    for connection in rows:
+        r=connection["record"]
+        if connection["source"]!="network.jsonl" or DESTINATIONS[r["destination"]]!="unreviewed":
+            continue
+        linked=any(p["record"].get("kind")=="process_start"
+                   and scope(p["record"])==scope(r)
+                   and p["record"]["process"]==r["process"]
+                   and 0<elapsed(connection,p)<=300 for p in rows)
+        if not linked:
+            coverage.append({"anchor":r["id"],
+                             "reason":"unreviewed connection lacks an earlier linked process in the five-minute window; unresolved telemetry gap, not an alert",
+                             "reference":ref(connection),"asset":r["asset"],"subject":r["subject"],
+                             "session":r["session"],"process":r["process"],"utc":connection["utc"]})
     findings.sort(key=lambda f:(f["occurred_at"],f["id"]))
     return {"version":"1.0","mode":"fixed_synthetic_dfir_training","tuned":tuned,
             "capture_manifest_sha256":digest(manifest) if manifest else None,

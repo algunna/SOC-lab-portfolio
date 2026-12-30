@@ -2,6 +2,7 @@ import copy
 import json
 import re
 import sqlite3
+import shutil
 import sys
 import tempfile
 import unittest
@@ -10,10 +11,11 @@ from pathlib import Path
 LAB=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(LAB))
 from evidence import (capture,verified_capture,fixture_bytes,parse_sources,decode,canonical,digest,sha,
-                      EvidenceError,inventory,utc,MAX_FILE,MAX_ROWS)
+                      EvidenceError,inventory,utc,MAX_FILE,MAX_ROWS,json_bytes)
 from investigate import build,normalized,evaluate
 from run import prepare,verify_run,review,approve
 from report_view import render
+from approval_integrity import MARKER,FILES
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -50,7 +52,7 @@ class Tests(unittest.TestCase):
 
     def test_fixture_metrics(self):
         r=build(self.blobs)
-        self.assertEqual((r["record_count"],len(r["findings"]),len(r["suppressions"]),len(r["coverage"])),(17,3,1,2))
+        self.assertEqual((r["record_count"],len(r["findings"]),len(r["suppressions"]),len(r["coverage"])),(18,3,1,3))
         self.assertTrue(all(a["matches"] for a in r["artifact_checks"]))
         self.assertEqual(len(r["artifact_checks"]),2)
 
@@ -74,6 +76,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(blobs,self.blobs)
         for row in rows:
             raw=blobs[row["source"]].splitlines(keepends=True)[row["line"]-1]
+            self.assertEqual(row["raw_line"].encode("utf-8"),raw)
             self.assertEqual(row["line_sha256"],sha(raw))
             self.assertEqual(row["source_sha256"],sha(blobs[row["source"]]))
 
@@ -248,6 +251,175 @@ class Tests(unittest.TestCase):
             self.assertTrue(any(record["review_sha256"] in row[0] for row in db.execute("SELECT detail FROM history WHERE kind='note'")))
         verify_run(out)
         with self.assertRaises(FileExistsError):approve(out,record["review_sha256"],True)
+
+    def completed_run(self):
+        out,_,_,candidate=self.setup_run()
+        record=self.scripted_review(out,candidate)
+        receipt=approve(out,record["review_sha256"],True)
+        return out,record,receipt
+
+    def rehash_approval(self,out):
+        # Deliberately simulated attacker: rewrite BOTH receipt and marker with
+        # fresh byte digests, not merely an obsolete checksum.
+        target=out/"approved-case"
+        r=json.loads((target/"receipt.json").read_text())
+        for name in FILES:
+            b=(target/name).read_bytes()
+            r["artifacts"][name]={"length":len(b),"sha256":sha(b)}
+        r["receipt_sha256"]=digest({k:v for k,v in r.items() if k!="receipt_sha256"})
+        for p in (target/"receipt.json",out/MARKER):
+            p.write_bytes(json_bytes(r))
+
+    def test_completed_run_verifies_receipt_and_does_not_modify_bytes(self):
+        out,record,receipt=self.completed_run()
+        target=out/"approved-case"
+        saved={p:p.read_bytes() for p in [*target.iterdir(),out/MARKER]}
+        for name in FILES:
+            b=saved[target/name]
+            self.assertEqual(receipt["artifacts"][name],{"length":len(b),"sha256":sha(b)})
+        self.assertEqual(receipt["review_sha256"],record["review_sha256"])
+        self.assertEqual(verify_run(out)[4]["approved_case"],receipt)
+        self.assertEqual({p:p.read_bytes() for p in saved},saved)
+
+    def test_approved_dashboard_tampering_even_with_rehashed_receipt(self):
+        out,_,_=self.completed_run()
+        p=out/"approved-case/command-center.json"
+        modified=json.loads(p.read_text())
+        modified["cases"][0]["severity"]="low"
+        p.write_bytes(json_bytes(modified))
+        with self.assertRaises(EvidenceError):verify_run(out)
+        self.rehash_approval(out)
+        with self.assertRaises(EvidenceError):verify_run(out)
+
+    def test_approved_exports_and_review_copy_rehashed_tampering(self):
+        out,_,_=self.completed_run()
+        for name,key,value in (("case.json","history",[]),("review.json","rationale","Different training explanation.")):
+            with self.subTest(name=name):
+                p=out/"approved-case"/name;old=p.read_bytes()
+                d=json.loads(old);d[key]=value;p.write_bytes(json_bytes(d))
+                self.rehash_approval(out)
+                with self.assertRaises(EvidenceError):verify_run(out)
+                p.write_bytes(old);self.rehash_approval(out)
+                verify_run(out)
+
+    def test_coherent_forged_case_severity_rejected_after_rehash(self):
+        out,_,_=self.completed_run()
+        target=out/"approved-case"
+        with sqlite3.connect(target/"cases.db") as db:
+            db.execute("UPDATE cases SET severity='low'")
+            db.execute("UPDATE history SET detail='Severity: low' WHERE kind='created'")
+        p=target/"case.json";export=json.loads(p.read_text())
+        export["case"]["severity"]="low";export["history"][0]["detail"]="Severity: low"
+        p.write_bytes(json_bytes(export))
+        p=target/"command-center.json";dash=json.loads(p.read_text())
+        dash["cases"][0]["severity"]="low";p.write_bytes(json_bytes(dash))
+        self.rehash_approval(out)
+        with self.assertRaises(EvidenceError):verify_run(out)
+
+    def test_database_mappings_history_and_schema_tampering_rehashed(self):
+        out,_,_=self.completed_run()
+        target=out/"approved-case";path=target/"cases.db";original=path.read_bytes()
+        for stmt in ("DELETE FROM promoted_alerts",
+                     "UPDATE promoted_candidates SET approved_by='other'",
+                     "UPDATE history SET detail='Wrong evidence' WHERE kind='evidence'",
+                     "CREATE TABLE unexpected (x TEXT)",
+                     "CREATE TRIGGER unexpected AFTER UPDATE ON cases BEGIN SELECT 1; END",
+                     "INSERT INTO cases(title,severity,created_at) VALUES ('extra','low','2026-10-20T17:00:00Z')"):
+            with self.subTest(statement=stmt):
+                with sqlite3.connect(path) as db:db.execute(stmt)
+                self.rehash_approval(out)
+                with self.assertRaises(EvidenceError):verify_run(out)
+                path.write_bytes(original);self.rehash_approval(out)
+                verify_run(out)
+
+    def test_root_review_rehashed_after_approval_rejected(self):
+        out,record,_=self.completed_run()
+        record["rationale"]="Changed rationale after approval."
+        record["review_sha256"]=digest({k:v for k,v in record.items() if k!="review_sha256"})
+        (out/"review.json").write_bytes(json_bytes(record))
+        (out/"approved-case/review.json").write_bytes(json_bytes(record))
+        self.rehash_approval(out)
+        with self.assertRaises(EvidenceError):verify_run(out)
+
+    def test_approval_receipts_missing_or_altered_and_extra_artifacts(self):
+        out,_,_=self.completed_run()
+        target=out/"approved-case"
+        for path in (out/"review.json",out/MARKER,*(target/name for name in (*FILES,"receipt.json"))):
+            with self.subTest(path=path.name):
+                old=path.read_bytes();path.unlink()
+                with self.assertRaises((OSError,EvidenceError)):verify_run(out)
+                path.write_bytes(old)
+        for path in (target/"receipt.json",out/MARKER):
+            old=path.read_bytes();path.write_bytes(b"{}")
+            with self.assertRaises(EvidenceError):verify_run(out)
+            path.write_bytes(old)
+        extra=target/"cases.db-wal";extra.write_bytes(b"unexpected sidecar")
+        with self.assertRaises(EvidenceError):verify_run(out)
+        extra.unlink()
+        verify_run(out)
+
+    def test_approval_directory_missing_but_marker_survives(self):
+        out,_,_=self.completed_run()
+        shutil.rmtree(out/"approved-case")
+        with self.assertRaises(EvidenceError):verify_run(out)
+
+    def test_partial_approval_directory_without_marker_fails(self):
+        out,_,_,candidate=self.setup_run()
+        self.scripted_review(out,candidate)
+        (out/"approved-case").mkdir()
+        with self.assertRaises(EvidenceError):verify_run(out)
+
+    def test_approval_symlink_refused(self):
+        out,_,_=self.completed_run()
+        p=out/"approved-case/case.json";backup=self.root/"case-copy.json"
+        p.rename(backup)
+        try:p.symlink_to(backup)
+        except OSError:self.skipTest("symlinks unavailable")
+        with self.assertRaises(EvidenceError):verify_run(out)
+
+    def test_approval_from_other_run_rejected(self):
+        out,_,_=self.completed_run()
+        other=self.root/"second-run";_,snapshot=prepare(other)
+        candidate=next(c for c in snapshot["candidates"] if c["asset"]=="lab-host-a")
+        self.scripted_review(other,candidate)
+        shutil.copytree(out/"approved-case",other/"approved-case")
+        shutil.copyfile(out/MARKER,other/MARKER)
+        with self.assertRaises(EvidenceError):verify_run(other)
+
+    def test_orphan_network_is_coverage_only_and_has_evidence(self):
+        r=build(self.blobs)
+        gap=next(n for n in r["coverage"] if n["anchor"]=="dfir-orphan-network")
+        self.assertEqual((gap["asset"],gap["session"],gap["process"]),("lab-host-d","lab-session-h","lab-process-h"))
+        line=next(x for x in r["timeline"] if x["record"]["id"]=="dfir-orphan-network")
+        self.assertEqual(gap["reference"],f"dfir:network.jsonl:{line['line']}:{line['line_sha256']}")
+        self.assertFalse(any(e["record_id"]=="dfir-orphan-network" for f in r["findings"] for e in f["evidence"]))
+        self.assertEqual(len(normalized(r)),3)
+
+    def test_unreviewed_connection_join_boundaries_and_exact_scope(self):
+        for change in ({"session":"lab-session-h"},{"asset":"lab-host-b"},{"subject":"lab-user-b"},{"process":"lab-process-h"},
+                       {"timestamp":"2026-10-20T14:02:00Z"},{"timestamp":"2026-10-20T14:01:59Z"},{"timestamp":"2026-10-20T14:07:01Z"}):
+            with self.subTest(change=change):
+                r=build(self.modify("network.jsonl","dfir-a-network",**change))
+                self.assertTrue(any(n["anchor"]=="dfir-a-network" for n in r["coverage"]))
+                self.assertFalse(any(f["rule"]=="DFIR-02" for f in r["findings"]))
+        for time in ("2026-10-20T14:02:01Z","2026-10-20T14:07:00Z"):
+            r=build(self.modify("network.jsonl","dfir-a-network",timestamp=time))
+            self.assertFalse(any(n["anchor"]=="dfir-a-network" for n in r["coverage"]))
+        # Routine process is still matched; matching identity alone is not a lead.
+        r=build(self.modify("endpoint.jsonl","dfir-a-process",tool_profile="routine"))
+        self.assertFalse(any(n["anchor"]=="dfir-a-network" for n in r["coverage"]))
+        self.assertFalse(any(f["anchor"]=="dfir-a-process" for f in r["findings"]))
+
+    def test_expanded_timeline_provenance_and_escaping(self):
+        r=build(self.blobs)
+        row=next(x for x in r["timeline"] if x["record"]["id"]=="dfir-a-process")
+        row["raw_line"]="<unsafe> & markup"
+        html=render(r,{"alerts":[],"candidates":[],"cases":[]},{"capture_id":"test","captured_at":"test","files":inventory(self.blobs)})
+        for value in ("2026-10-20T09:02:00-05:00","2026-10-20T14:02:00Z","lab-process-a",
+                      row["line_sha256"],row["source_sha256"],"dfir-orphan-network","&lt;unsafe&gt; &amp; markup"):
+            self.assertIn(value,html)
+        self.assertIn('class="raw-evidence"',html)
+        self.assertNotIn("<unsafe>",html)
 
     def test_html_escapes_and_no_external_scripts(self):
         r=build(self.blobs)

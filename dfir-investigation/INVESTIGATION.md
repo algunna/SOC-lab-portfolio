@@ -27,7 +27,7 @@ Inspect raw file inventory, each record's source-line reference, original offset
 
 Start with High review priority for the two related leads on host A, with classification unverified. Confirm identity authorization, process context, artifact capture methodology and destination purpose. Preserve relevant evidence. If questions remain unresolved, recommend coordinated escalation to the authorized response team for review; avoid autonomous containment.
 
-The host D lead is a deliberately unresolved false-positive example: known legitimate activity according to the exercise label, without exact recorded change context. Host C is a missing-telemetry example: identity concern stipulated by the exercise, no linked authentication record and no linked file observation. Neither absence means the host is safe or compromised. The four scenario explanations are authored labels for training, not operational truth.
+The host D lead is a deliberately unresolved false-positive example: known legitimate activity according to the exercise label, without exact recorded change context. Host C is a missing-telemetry example: identity concern stipulated by the exercise, no linked authentication record and no linked file observation. The standalone `dfir-orphan-network` has no earlier matching process in its declared scope. It remains a separately traceable coverage gap, not an alert. None of these absences mean the host is safe or compromised. The four scenario explanations are authored labels for training, not operational truth.
 
 ## Manual disposition
 
@@ -35,7 +35,7 @@ The host D lead is a deliberately unresolved false-positive example: known legit
 2. Locate the candidate for host A by its exact candidate ID and verify its two lead IDs.
 3. Choose a disposition in the review console based on the evidence. Explain an alternative and what you would verify next. Confirm the report-bound review digest explicitly. No case exists yet.
 4. Only if you chose escalation and intend to create a training case, perform the separate approval command with the exact review digest.
-5. Inspect the approved snapshot and `approved-case/case.json`. Explain why an open case remains unverified. Retain the capture, report, sealed batch, review and receipt separately. Do not treat this as a real incident or response authorization.
+5. Run the verification command again after approval. Inspect the verified approved snapshot and `approved-case/case.json`. Explain why an open case remains unverified. Retain the capture, report, sealed batch, review, receipt and completion marker separately. Do not treat this as a real incident or response authorization.
 
 ## Interview questions
 
