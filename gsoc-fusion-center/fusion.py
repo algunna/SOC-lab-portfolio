@@ -17,7 +17,7 @@ KINDS = {"access": {"badge_denied", "badge_granted", "door_alarm"},
          "auth": {"local_success", "remote_success"}}
 RULES = {
     "FUS-01": ("Badge denials and local authentication", "high",
-               "Identity and zone match; three distinct denials precede a local sign-in without a later observed badge grant.",
+               "Identity and zone match; three distinguishable denial observations precede a local sign-in without a later observed badge grant.",
                "Reader malfunction, shared credential, inventory error, or missing grant telemetry.",
                "Verify badge assignment, access logs, endpoint session and approved activity; consult cyber and physical teams."),
     "FUS-02": ("Door alarm and camera observation", "medium",
@@ -115,13 +115,16 @@ def zone(event):
 def analyze(path, *, tune=True):
     events, duplicates = load_events(path)
     times = {e["id"]: instant(e) for e in events}
-    findings, suppressions = [], []
+    findings, suppressions, coverage = [], [], []
     def elapsed(anchor, e):
         return (times[anchor["id"]] - times[e["id"]]).total_seconds()
+    def note(rule, anchor, reason, records=()):
+        coverage.append({"rule": rule, "anchor": anchor["id"], "reason": reason,
+                         "evidence_ids": [anchor["id"], *(e["id"] for e in records)]})
     def add(rule, anchor, matched, subject=None, baseline=False):
         title, severity, explanation, alternatives, next_step = RULES[rule]
         if baseline:
-            explanation = "Identity and zone match; three distinct denials precede a local sign-in. Baseline does not check for later grants."
+            explanation = "Identity and zone match; three distinguishable denial observations precede a local sign-in. Baseline does not check for later grants."
         evidence = sorted([anchor, *matched], key=lambda e: (times[e["id"]], e["id"]))
         # Full record content, rule and anchor are bound to the finding identity.
         ident = "fusion-" + digest([rule, anchor["id"], evidence])[:32]
@@ -134,13 +137,26 @@ def analyze(path, *, tune=True):
         peers = [e for e in events if zone(e) == zone(anchor) and e["id"] != anchor["id"]]
         if anchor["kind"] == "local_success":
             same = [e for e in peers if e.get("subject") == anchor["subject"] and 0 < elapsed(anchor, e) <= 300]
-            denials = [e for e in same if e["kind"] == "badge_denied"]
+            raw_denials = [e for e in same if e["kind"] == "badge_denied"]
+            # Whole-second data supplies no sequence ID beyond a record ID. Different IDs
+            # cannot establish distinct actions when the observable fields are identical.
+            distinct = {}
+            for e in raw_denials:
+                key = (e["asset"], e["subject"], e["ts"])
+                distinct.setdefault(key, e)
+            denials = list(distinct.values())
+            if len(raw_denials) > len(denials):
+                note("FUS-01", anchor, "Indistinguishable denial observations: event multiplicity unknown; counted once per reader/subject/second.",
+                     raw_denials)
+            if 0 < len(denials) < 3:
+                note("FUS-01", anchor, "Below the three-observation threshold; missing telemetry or benign retries cannot be distinguished.",
+                     denials)
             if len(denials) >= 3:
                 later_grants = [e for e in same if e["kind"] == "badge_granted" and
                                 times[e["id"]] > max(times[d["id"]] for d in denials)]
                 if tune and later_grants:
                     suppressions.append({"rule": "FUS-01", "anchor": anchor["id"], "reason": "observed later grant",
-                                         "evidence_ids": [e["id"] for e in denials + later_grants]})
+                                         "evidence_ids": [anchor["id"], *(e["id"] for e in denials + later_grants)]})
                 else:
                     add("FUS-01", anchor, denials[-3:], anchor["subject"], baseline=not tune)
         elif anchor["kind"] == "door_alarm":
@@ -148,14 +164,21 @@ def analyze(path, *, tune=True):
             if motion:
                 add("FUS-02", anchor, [min(motion, key=lambda e: (abs(elapsed(anchor,e)), e["id"]))])
             health = [e for e in peers if e["kind"] in {"camera_offline", "camera_online"} and 0 <= elapsed(anchor, e) <= 300]
-            if health:
+            if not health:
+                note("FUS-03", anchor, "No camera health observation within the prior five minutes; visibility unknown.")
+            else:
                 latest = max(times[e["id"]] for e in health)
                 states = [e for e in health if times[e["id"]] == latest]
-                if latest < times[anchor["id"]] and all(e["kind"] == "camera_offline" for e in states):
+                if latest == times[anchor["id"]]:
+                    note("FUS-03", anchor, "Camera health and door alarm have tied timestamps; ordering unknown.", states)
+                elif len({e["kind"] for e in states}) > 1:
+                    note("FUS-03", anchor, "Conflicting latest camera health observations; visibility unknown.", states)
+                elif states[0]["kind"] == "camera_offline":
                     add("FUS-03", anchor, [states[0]])
-    return {"version": "1.0", "mode": "synthetic_offline", "tuned": tune, "input_digest": digest(events),
+    return {"version": "1.1", "mode": "synthetic_offline", "tuned": tune, "input_digest": digest(events),
             "record_count": len(events), "duplicate_count": duplicates, "findings": findings,
-            "suppressions": suppressions}
+            "records": [{"record": e, "sha256": digest(e)} for e in events],
+            "suppressions": suppressions, "coverage_notes": coverage}
 
 
 def normalized(report):

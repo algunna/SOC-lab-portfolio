@@ -4,6 +4,8 @@ Notable portfolio changes are documented here. Entries describe **merged feature
 
 ## Unreleased
 
+- Hardened the synthetic GSOC Fusion Center (PR pending): conservative same-second denial counting, resolvable uncertainty evidence, digest-pinned review with sealed batch revalidation, accessible mobile evidence layout and a browser/analyst-case workflow check. No live access, authenticated reviewer, or automatic case promotion.
+
 - Fixed authentication burst false leads from stale failures, unrelated accounts, repeated successes and below-threshold intervening successes; added scoped five-minute text-log correlation and adversarial sequence tests.
 
 - Fixed quote-related misses and command/script-argument false indicators in both PowerShell hunters using a shared host-flag heuristic and a 14-case regression matrix.
