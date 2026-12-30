@@ -76,4 +76,4 @@ Open a project folder to review the available source code, sample logs, reports,
 
 ## Cyber-Physical GSOC Fusion Center (offline training)
 
-- [Fusion center investigation lab](./gsoc-fusion-center) — synthetic badge, door, camera metadata and authentication correlation; local dashboard, labeled tuning exercise and explicit analyst review. Integrates with the existing SOC pipeline without live access or automatic case promotion.
+- [Fusion center investigation lab](./gsoc-fusion-center) — synthetic badge, door, camera metadata and authentication correlation; desktop/mobile browser-tested local dashboard, labeled tuning exercise, visible coverage limitations and digest-pinned analyst review. Integrates with the existing SOC pipeline without live access or automatic case promotion. See [independent verification](./gsoc-fusion-center/INDEPENDENT_REVIEW.md).
