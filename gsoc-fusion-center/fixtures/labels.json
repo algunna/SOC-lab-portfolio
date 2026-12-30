@@ -1,0 +1,110 @@
+[
+  {
+    "rule": "FUS-01",
+    "anchor": "lab-01-login",
+    "positive": true,
+    "rationale": "Scenario author stipulates suspected badge/account mismatch requiring review."
+  },
+  {
+    "rule": "FUS-01",
+    "anchor": "lab-02-login",
+    "positive": false,
+    "rationale": "Known legitimate access after rejected badge retries; later grant resolves retry pattern."
+  },
+  {
+    "rule": "FUS-01",
+    "anchor": "lab-03-login",
+    "positive": false,
+    "rationale": "Badge activity in different lab zone; no linked investigation target."
+  },
+  {
+    "rule": "FUS-01",
+    "anchor": "lab-04-login",
+    "positive": false,
+    "rationale": "Remote authentication gives no evidence of physical presence."
+  },
+  {
+    "rule": "FUS-01",
+    "anchor": "lab-05-login",
+    "positive": true,
+    "rationale": "Scenario author stipulates suspicious identity activity with incomplete badge telemetry."
+  },
+  {
+    "rule": "FUS-01",
+    "anchor": "lab-06-login",
+    "positive": false,
+    "rationale": "Simulated reader malfunction; legitimate access not represented by a recorded grant."
+  },
+  {
+    "rule": "FUS-02",
+    "anchor": "lab-07-alarm",
+    "positive": true,
+    "rationale": "Synthetic incident requiring door and footage review."
+  },
+  {
+    "rule": "FUS-03",
+    "anchor": "lab-07-alarm",
+    "positive": false,
+    "rationale": "No camera outage stipulated."
+  },
+  {
+    "rule": "FUS-02",
+    "anchor": "lab-08-alarm",
+    "positive": false,
+    "rationale": "No motion observation stipulated."
+  },
+  {
+    "rule": "FUS-03",
+    "anchor": "lab-08-alarm",
+    "positive": true,
+    "rationale": "Synthetic door alarm during a documented camera outage."
+  },
+  {
+    "rule": "FUS-02",
+    "anchor": "lab-09-alarm",
+    "positive": false,
+    "rationale": "Unrelated motion outside correlation window."
+  },
+  {
+    "rule": "FUS-03",
+    "anchor": "lab-09-alarm",
+    "positive": false,
+    "rationale": "Camera restored before alarm."
+  },
+  {
+    "rule": "FUS-02",
+    "anchor": "lab-10-alarm",
+    "positive": false,
+    "rationale": "Known authorized maintenance with incidental motion."
+  },
+  {
+    "rule": "FUS-03",
+    "anchor": "lab-10-alarm",
+    "positive": false,
+    "rationale": "Conflicting health records, no stipulated outage."
+  },
+  {
+    "rule": "FUS-02",
+    "anchor": "lab-11-alarm",
+    "positive": false,
+    "rationale": "No motion stipulated."
+  },
+  {
+    "rule": "FUS-03",
+    "anchor": "lab-11-alarm",
+    "positive": true,
+    "rationale": "Scenario author stipulates an outage but health telemetry is missing."
+  },
+  {
+    "rule": "FUS-02",
+    "anchor": "lab-12-alarm",
+    "positive": false,
+    "rationale": "Motion belongs to unrelated zone."
+  },
+  {
+    "rule": "FUS-03",
+    "anchor": "lab-12-alarm",
+    "positive": false,
+    "rationale": "Outage belongs to unrelated zone."
+  }
+]

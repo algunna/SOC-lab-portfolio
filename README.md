@@ -2,7 +2,21 @@
 
 Hands-on cybersecurity labs focused on SOC monitoring, detection, investigation and incident reporting. These are training projects and simulations, not production deployments.
 
-## Featured Projects
+## Start here — three interview demonstrations
+
+| Demonstration | What to inspect |
+| --- | --- |
+| [Cyber-Physical GSOC Fusion Center](./gsoc-fusion-center/live/README.md) | Real-time synthetic physical/digital evidence, investigation console, late-event reassessment and sealed SOC handoff |
+| [API & Application Security](./api-security-lab) | Expiring credentials, scoped access, injection safeguards, rate limits, actual local HTTP tests and safe SOC telemetry |
+| [AI Security Gateway](./ai-security-gateway) | Real local MCP transport, mock tool policies, human approval, replay prevention, and sanitized synthetic alert export |
+
+[Combined portfolio verification](./docs/PORTFOLIO_INTEGRATION_REVIEW.md) describes the exact PR baselines, the four-lab sealed investigation rehearsal, reproducible tests and remaining reviewer/owner gates. These are local synthetic training demonstrations, not claims of production SOC experience, live SIEM integration or real-model defenses.
+
+## Enterprise Security Lab — Five-Project Practical Track
+
+- [Linux hardening, network inventory, detection engineering, assessment reporting and AWS posture](./enterprise-security-lab) — reproducible synthetic lab implementation, tests and hands-on verification runbooks; live execution pending.
+
+## Additional investigations and detection labs
 
 | Project | Focus |
 | --- | --- |
@@ -22,10 +36,10 @@ Hands-on cybersecurity labs focused on SOC monitoring, detection, investigation 
 
 [AI Log Summarizer](./ai-log-summarizer) is an earlier prototype that sends redacted logs to an external AI API; it is kept for reference and is not part of the offline labs above.
 
-## Planned Shared SOC Infrastructure
+## Shared SOC Infrastructure
 
-- [SOC Event Contract v1](./soc-event-contract)
-- [SOC Event Ingestion MVP](./soc-event-ingestion) — offline validation, in-run deduplication and quarantined rejection reports — versioned normalized alert schema, synthetic example, validation and integration boundaries
+- [SOC Event Contract v1](./soc-event-contract) — versioned normalized alert schema, synthetic examples and validation
+- [SOC Event Ingestion MVP](./soc-event-ingestion) — offline validation, deduplication, quarantined rejection reports and sealed batch processing
 
 ## Engineering Documentation
 
@@ -73,3 +87,7 @@ Open a project folder to review the available source code, sample logs, reports,
 
 - [Reproducible offline investigation demo](./soc-demo/README.md) — mock Splunk alerts through validation, correlation, read-only dashboard and *explicitly approved* synthetic case
 - [Return to live Splunk when at home](./docs/SPLUNK_HOME_CHECKPOINT.md) — PC installation and authorized connectivity still pending
+
+## Cyber-Physical GSOC Fusion Center (offline training)
+
+- [Fusion center investigation lab](./gsoc-fusion-center) — synthetic badge, door, camera metadata and authentication correlation; desktop/mobile browser-tested local dashboard, labeled tuning exercise, visible coverage limitations and digest-pinned analyst review. Integrates with the existing SOC pipeline without live access or automatic case promotion. See [independent verification](./gsoc-fusion-center/INDEPENDENT_REVIEW.md) and the [live simulator](./gsoc-fusion-center/live/README.md).

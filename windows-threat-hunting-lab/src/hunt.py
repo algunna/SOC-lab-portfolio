@@ -2,8 +2,7 @@
 import argparse
 import importlib.util
 import json
-from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +12,10 @@ _flags_spec = importlib.util.spec_from_file_location(
     'windows_host_flags', ROOT.parent / 'scripts/powershell_flags.py')
 _flags = importlib.util.module_from_spec(_flags_spec)
 _flags_spec.loader.exec_module(_flags)
+_auth_spec = importlib.util.spec_from_file_location(
+    'windows_auth_window', ROOT.parent / 'scripts/auth_window.py')
+_auth = importlib.util.module_from_spec(_auth_spec)
+_auth_spec.loader.exec_module(_auth)
 
 
 def powershell_indicators(command_line):
@@ -27,7 +30,7 @@ def parse_time(value):
 
 def hunt(events):
     findings = []
-    failures = defaultdict(list)
+    failures = _auth.FailureWindow()
     # Sort on parsed UTC time so mixed offsets stay in order; unparseable times go last.
     latest = datetime.max.replace(tzinfo=timezone.utc)
     for e in sorted(events, key=lambda x: parse_time(x.get("timestamp")) or latest):
@@ -59,14 +62,11 @@ def hunt(events):
             now = parse_time(ts)
             if now is None:
                 continue
-            failures[key] = [t for t in failures[key] if timedelta(0) <= now - t <= timedelta(minutes=5)]
-            if eid == 4625:
-                failures[key].append(now)
-            else:
-                if len(failures[key]) >= 5:
-                    findings.append(dict(rule="success_after_failures", severity="high", host=host, user=user, source_ip=source_ip, timestamp=ts, evidence=[f"{len(failures[key])} failures in 5 minutes"], attack="T1110"))
-                # A success below threshold also ends this consecutive sequence.
-                failures[key].clear()
+            result = failures.observe(key, now, eid == 4625, ts)
+            # Keep the established Windows hunter's public rule/output contract.
+            # The shared engine also exposes burst-only leads to other callers.
+            if result and result[0] == "success":
+                findings.append(dict(rule="success_after_failures", severity="high", host=host, user=user, source_ip=source_ip, timestamp=ts, evidence=[f"{len(result[1])} failures in 5 minutes"], attack="T1110"))
     return findings
 
 def load(path):

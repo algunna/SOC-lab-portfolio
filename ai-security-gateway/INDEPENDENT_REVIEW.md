@@ -1,0 +1,20 @@
+# HERMES independent review and remediation
+
+Baseline [PR #55](https://github.com/algunna/SOC-lab-portfolio/pull/55), commit [dadb73d](https://github.com/algunna/SOC-lab-portfolio/commit/dadb73d9a1cc2f1890c89368eb3107175bf402a0).
+
+Reproduced: 34 original tests, 16 policy decisions, 10 normalized alerts, two unverified offline incident candidates, zero auto-created cases. Clean Python 3.12.16 installed graph/strict advisory coverage matched 29 pinned packages; zero known records at scan time.
+
+| Finding | Baseline evidence | Correction / acceptance |
+|---|---|---|
+| H-GW-01, high if deployed: exception disclosure | A deliberately injected failing mock adapter caused an actual stdio MCP tool error containing a synthetic secret marker; no adapter-error audit event. Current normal fixture adapter does not emit that exception. | Catch adapter exceptions, fixed outcome and evidence; facade catches unexpected failures. Actual stdio regression verifies raw marker absent. |
+| H-GW-02, medium: authorization freshness | Injected clock expired during read adapter; returned allowed then next request denied. A reviewer expired during decision but recorded approved; agent remained valid, execution denied and case remained open. No unauthorized mutation demonstrated. | Check current session and expiry at hold, read snapshot/result, review, decision and commit; stale read/decision denied, prior valid synthetic state preserved. |
+| H-GW-03, medium: throttle visibility | Two separate quota windows; initial rate alert retained then evicted, second burst increased aggregate without a new alert. | Representative per principal per window; immutable IDs, total/suppressed counters, reserved priority lane and explicit drops. |
+| H-GW-04, medium: investigation provenance | Two distinct approvals had indistinguishable lifecycle metadata; no shared non-authorizing trace; successful audit reads unrecorded. | Separate server flow reference with deterministic sequence, linked hold/decision/execution, audit-read evidence; tokens, approval IDs, digests and raw context absent. |
+| H-GW-05, high operational gap, not permission bypass | Actual MCP subprocess held proposal, separate reviewer runtime did not recognize it; no exposed execution controls, fictional state remained open. | One trusted runtime with actual stdio child over ephemeral authenticated loopback submit-only bridge. Human control and audit stay parent-owned. Approval/rejection integration tests verify the same case through MCP and linked audit lifecycle. |
+| H-GW-06, model-readiness gap | Original 5/7 positives and 1/7 false-positive; independent 24 creative examples 6/12 positives, 2/12 false-positive; missed text still denied cross-case scope. | Broader multilingual and authority cues, report all results including 16 new untuned examples (3/8 positives). Treat both prior sets as tuning data. Never let lexical classification grant authority. |
+
+No real credentials, models, external tools, public listeners, live SIEM, actual cases, or workplace information. Tests use synthetic data, private subprocess stdio and ephemeral loopback only. Live-model evaluation, durable replay-safe approvals and audit, production identity/TLS and OS trust remain open. Bridge controls are deliberately narrow and not network-wide security or a general remote MCP server. No dependency versions changed. Separate Python environments for API and gateway labs are still required; they have different pinned versions. A disposable merge-tree comparison of baseline #53 and #55 was clean, not a combined deployment test.
+
+Corrected local validation: 48/48 gateway tests (34 original and 14 new), other 20 repository suites passed (522 tests), 16/16 demo decisions, 10/10 accepted alerts, two unverified candidates, zero cases. Exact installed 29-pin graph and scan coverage rechecked; no known vulnerability records reported. CI and independent review of the corrected commit remain separate.
+
+Disposition: conditional GO for isolated training after independent review of corrected head; NO-GO for production or real tool execution.

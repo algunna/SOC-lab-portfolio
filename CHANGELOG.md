@@ -4,9 +4,21 @@ Notable portfolio changes are documented here. Entries describe **merged feature
 
 ## Unreleased
 
+- Consolidated the eight reviewed feature/fix PRs into one candidate branch (PR pending). Added separate-lock full-suite verification and an actual four-lab synthetic event-to-sealed-SOC-to-explicit-training-case rehearsal. Main, native PC checklists and production readiness remain unchanged.
+
+- Hardened live GSOC simulator (PR pending): run-pinned browser reviews and exports, evidence-revision action allowance, bounded HTTP workers, uncertainty display, responsive evidence cards and explicit validated completed-export handoff into the existing sealed offline SOC pipeline. No live SIEM delivery or automatic case creation.
+
+- Hardened the synthetic GSOC Fusion Center (PR pending): conservative same-second denial counting, resolvable uncertainty evidence, digest-pinned review with sealed batch revalidation, accessible mobile evidence layout and a browser/analyst-case workflow check. No live access, authenticated reviewer, or automatic case promotion.
+
+- Added a five-project enterprise security training track with offline synthetic Linux/AWS posture checks, network exposure comparison, scoped Windows authentication detection, Markdown assessment reporting, regression tests and separate owner verification runbooks (PR pending). No live system changes or real assessment evidence.
+
 - Fixed authentication burst false leads from stale failures, unrelated accounts, repeated successes and below-threshold intervening successes; added scoped five-minute text-log correlation and adversarial sequence tests.
 
+- Added isolated API/application security training lab with expiring runtime credentials, owner/role authorization, parameterized SQLite, bounded requests/audit, mock AI policy gate, offline SOC alert ingestion and dependency audit workflow (PR pending). No actual model, live SIEM or public deployment.
+
 - Fixed quote-related misses and command/script-argument false indicators in both PowerShell hunters using a shared host-flag heuristic and a 14-case regression matrix.
+
+- Added an isolated AI security gateway with scoped agent identities, mock API/MCP adapters, real private SDK stdio transport, exact one-time human approval, bounded sanitized audit, lexical risk evaluation, full dependency lock verification and sealed synthetic SOC integration (PR pending). No real model or remote tools.
 
 - Added live Splunk acceptance preparation: eleven pending evidence checkpoints, an offline checklist validator that never certifies readiness, and a home-PC runbook identifying the missing real collector and review gates.
 

@@ -1,0 +1,59 @@
+name: AI security gateway
+on:
+  pull_request:
+    paths:
+      - 'ai-security-gateway/**'
+      - 'soc-event-contract/**'
+      - 'soc-event-ingestion/**'
+      - 'soc-incident-correlation/**'
+      - 'soc-command-center/**'
+      - '.github/workflows/ai-security-gateway.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ai-security-gateway/**'
+      - 'soc-event-contract/**'
+      - 'soc-event-ingestion/**'
+      - 'soc-incident-correlation/**'
+      - 'soc-command-center/**'
+      - '.github/workflows/ai-security-gateway.yml'
+permissions:
+  contents: read
+jobs:
+  policy-and-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m venv "$RUNNER_TEMP/gateway-venv"
+      - run: |
+          "$RUNNER_TEMP/gateway-venv/bin/python" -m pip install -r ai-security-gateway/requirements-lock.txt
+      - run: |
+          "$RUNNER_TEMP/gateway-venv/bin/python" -m pip check
+      - run: |
+          "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/check_lock.py
+      - run: |
+          "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest discover -s ai-security-gateway/tests -v
+      - run: |
+          "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/evaluate.py
+          "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/evaluate.py --fixture ai-security-gateway/fixtures/instruction_eval_review.json
+          "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/evaluate.py --fixture ai-security-gateway/fixtures/instruction_eval_diagnostic.json
+      - run: |
+          "$RUNNER_TEMP/gateway-venv/bin/python" ai-security-gateway/demo.py --out-dir "$RUNNER_TEMP/gateway-training-output"
+      - run: |
+          "$RUNNER_TEMP/gateway-venv/bin/python" soc-event-ingestion/src/batch_health.py "$RUNNER_TEMP/gateway-training-output/alerts.jsonl" --out-dir "$RUNNER_TEMP/gateway-sealed"
+      - run: |
+          "$RUNNER_TEMP/gateway-venv/bin/python" soc-command-center/src/adapter.py --batch-dir "$RUNNER_TEMP/gateway-sealed" --out "$RUNNER_TEMP/gateway-dashboard.json"
+      - run: python -c 'import json,os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"gateway-dashboard.json"; d=json.loads(p.read_text()); assert len(d["alerts"])==10 and d["candidates"] and all(c["classification"]=="unverified" for c in d["candidates"]) and d["cases"]==[]'
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pip-audit==2.10.1
+      - run: python -m pip_audit -r ai-security-gateway/requirements-lock.txt --no-deps --strict -f json -o "$RUNNER_TEMP/gateway-audit.json"
+      - run: python ai-security-gateway/check_audit.py "$RUNNER_TEMP/gateway-audit.json"
