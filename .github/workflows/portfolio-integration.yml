@@ -1,0 +1,45 @@
+name: Portfolio integrated verification
+on:
+  pull_request:
+    paths:
+      - '**/*.py'
+      - '**/requirements*.txt'
+      - 'gsoc-fusion-center/**'
+      - 'scripts/verify_portfolio_integration.py'
+      - '.github/workflows/portfolio-integration.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**/*.py'
+      - '**/requirements*.txt'
+      - 'gsoc-fusion-center/**'
+      - 'scripts/verify_portfolio_integration.py'
+      - '.github/workflows/portfolio-integration.yml'
+permissions:
+  contents: read
+jobs:
+  combined:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Separate clean dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/core"
+          python -m venv "$RUNNER_TEMP/api"
+          python -m venv "$RUNNER_TEMP/gateway"
+          "$RUNNER_TEMP/core/bin/python" -m pip install -r soc-event-contract/requirements.txt -r sigma-detection-lab/requirements.txt
+          "$RUNNER_TEMP/api/bin/python" -m pip install -r api-security-lab/requirements-lock.txt
+          "$RUNNER_TEMP/gateway/bin/python" -m pip install -r ai-security-gateway/requirements-lock.txt
+          for env in core api gateway; do "$RUNNER_TEMP/$env/bin/python" -m pip check; done
+      - name: Full suite and four-lab synthetic handoff
+        run: |
+          "$RUNNER_TEMP/core/bin/python" scripts/verify_portfolio_integration.py --api-python "$RUNNER_TEMP/api/bin/python" --gateway-python "$RUNNER_TEMP/gateway/bin/python" --out-dir "$RUNNER_TEMP/portfolio-verified"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portfolio-integration-summary
+          path: ${{ runner.temp }}/portfolio-verified/summary.json
+          retention-days: 7

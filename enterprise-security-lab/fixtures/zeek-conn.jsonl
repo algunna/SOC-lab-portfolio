@@ -1,0 +1,2 @@
+{"ts":1767268800.0,"uid":"TRAINING-01","id.orig_h":"192.0.2.20","id.orig_p":53001,"id.resp_h":"192.0.2.10","id.resp_p":53,"proto":"udp","service":"dns"}
+{"ts":1767268801.0,"uid":"TRAINING-02","id.orig_h":"192.0.2.20","id.orig_p":53002,"id.resp_h":"192.0.2.10","id.resp_p":443,"proto":"tcp","service":"ssl"}

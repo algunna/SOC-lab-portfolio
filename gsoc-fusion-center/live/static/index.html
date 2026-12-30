@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GSOC Fusion | Analyst console</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body>
+<header><div class="brand"><span class="mark" aria-hidden="true">GF</span><div><h1>GSOC Fusion</h1><p>Cyber-physical analyst console</p></div></div><div class="connection"><span id="connection-dot"></span><span id="connection">Connecting</span></div></header>
+<main>
+<section class="shift" aria-label="Shift controls">
+<div><h2>Training shift</h2><p id="shift-status" class="muted">Choose a scenario and start a fictional event stream.</p></div>
+<div class="shift-actions"><label>Scenario<select id="scenario"><option value="mixed">Mixed shift</option><option value="identity">Identity desk</option><option value="facilities">Facilities desk</option></select></label>
+<label>Replay speed<select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+<button id="start" disabled>Start shift</button><button id="stop" class="secondary" disabled>Stop</button><a id="export" class="button secondary" href="#" hidden>Export</a></div>
+</section>
+<div id="message" role="status" aria-live="polite"></div>
+<section class="metrics" aria-label="Shift metrics">
+<div><span>Events received</span><strong id="received">0 / 0</strong><progress id="progress" value="0" max="1"></progress></div>
+<div><span>Active leads</span><strong id="active">0</strong><small>Unverified</small></div>
+<div><span>Withdrawn leads</span><strong id="withdrawn">0</strong><small>Reassessment required</small></div>
+<div><span>Training escalations</span><strong id="escalated">0</strong><small>No external action</small></div>
+</section>
+<div class="workbench">
+<section class="panel queue"><div class="section-head"><h2>Alert queue</h2><span id="queue-count" class="muted">0 leads</span></div><div id="queue" class="queue-list"><p class="empty">Start a shift to receive leads.</p></div></section>
+<section class="panel detail"><div class="section-head"><h2>Investigation</h2><span id="finding-tag" class="muted"></span></div>
+<div id="finding" class="empty">Select an alert to review its evidence, scope and alternative explanations.</div>
+<form id="review" hidden><h3>Analyst review</h3><p id="review-version" class="muted"></p><label>Action<select id="action"><option value="note">Add investigation note</option><option value="status:investigating">Begin / reopen investigation</option><option value="status:needs_evidence">Request more evidence</option><option value="status:closed_benign">Close as benign</option><option value="status:escalated">Escalate for review (simulation)</option><option value="severity:low">Assign low severity</option><option value="severity:medium">Assign medium severity</option><option value="severity:high">Assign high severity</option><option value="severity:critical">Assign critical severity</option></select></label>
+<label>Rationale<textarea id="rationale" rows="3" minlength="10" maxlength="500" required placeholder="Use synthetic facts only. Explain your decision."></textarea></label>
+<div class="review-actions"><button id="save" type="submit">Record review</button><span class="muted">Bound to the version you reviewed.</span></div></form>
+<div id="history"></div></section>
+<section class="panel feed"><div class="section-head"><h2>Event stream</h2><span class="muted">Arrival order</span></div><div id="feed" class="feed-list"><p class="empty">Waiting for synthetic events.</p></div></section>
+</div>
+<section class="panel scoring"><h2>Coverage and uncertainty</h2><div id="coverage"><p class="muted">Waiting for synthetic records.</p></div></section>
+<section class="panel scoring"><h2>Replay performance</h2><div id="score"><p class="muted">Detection results and scenario labels are revealed after the full replay. A stopped shift has no final score.</p></div></section>
+</main><footer>Local simulation only · No real footage, account records, external notifications or official cases. State is erased on restart.</footer>
+</body></html>

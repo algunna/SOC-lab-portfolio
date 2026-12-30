@@ -1,0 +1,55 @@
+name: GSOC live simulator
+on:
+  pull_request:
+    paths:
+      - 'gsoc-fusion-center/**'
+      - 'soc-event-contract/**'
+      - 'soc-event-ingestion/**'
+      - 'soc-incident-correlation/**'
+      - 'soc-command-center/**'
+      - '.github/workflows/gsoc-live-simulator.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'gsoc-fusion-center/**'
+      - 'soc-event-contract/**'
+      - 'soc-event-ingestion/**'
+      - 'soc-incident-correlation/**'
+      - 'soc-command-center/**'
+      - '.github/workflows/gsoc-live-simulator.yml'
+permissions:
+  contents: read
+jobs:
+  engine-and-loopback:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r soc-event-contract/requirements.txt
+      - run: python -m pip check
+      - run: python -m unittest discover -s gsoc-fusion-center/live/tests -v
+      - run: node --check gsoc-fusion-center/live/static/app.js
+  browser-console:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.62.0
+      - run: |
+          if ! command -v google-chrome >/dev/null; then
+            python -m playwright install --with-deps chromium
+          fi
+      - run: python gsoc-fusion-center/live/browser_smoke.py
+        env:
+          GSOC_SCREENSHOTS: ${{ runner.temp }}/gsoc-browser-evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gsoc-browser-evidence
+          path: ${{ runner.temp }}/gsoc-browser-evidence
