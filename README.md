@@ -73,3 +73,7 @@ Open a project folder to review the available source code, sample logs, reports,
 
 - [Reproducible offline investigation demo](./soc-demo/README.md) — mock Splunk alerts through validation, correlation, read-only dashboard and *explicitly approved* synthetic case
 - [Return to live Splunk when at home](./docs/SPLUNK_HOME_CHECKPOINT.md) — PC installation and authorized connectivity still pending
+
+## Cyber-Physical GSOC Fusion Center (offline training)
+
+- [Fusion center investigation lab](./gsoc-fusion-center) — synthetic badge, door, camera metadata and authentication correlation; local dashboard, labeled tuning exercise and explicit analyst review. Integrates with the existing SOC pipeline without live access or automatic case promotion.

@@ -1,0 +1,36 @@
+name: GSOC fusion center
+on:
+  pull_request:
+    paths:
+      - 'gsoc-fusion-center/**'
+      - 'soc-event-contract/**'
+      - 'soc-event-ingestion/**'
+      - 'soc-incident-correlation/**'
+      - 'soc-command-center/**'
+      - '.github/workflows/gsoc-fusion-center.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'gsoc-fusion-center/**'
+      - 'soc-event-contract/**'
+      - 'soc-event-ingestion/**'
+      - 'soc-incident-correlation/**'
+      - 'soc-command-center/**'
+      - '.github/workflows/gsoc-fusion-center.yml'
+permissions:
+  contents: read
+jobs:
+  fusion-and-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r soc-event-contract/requirements.txt
+      - run: python -m pip check
+      - run: python -m unittest discover -s gsoc-fusion-center/tests -v
+      - run: python gsoc-fusion-center/evaluate.py
+      - run: python gsoc-fusion-center/run.py replay --out-dir "$RUNNER_TEMP/gsoc-training-output"
+      - run: |
+          python -c 'import json,os,pathlib; d=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"gsoc-training-output/summary.json").read_text()); assert (d["records"],d["findings"],d["suppressed"],d["soc_candidates"],d["official_cases"])==(40,5,1,5,0)'
