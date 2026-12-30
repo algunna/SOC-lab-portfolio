@@ -1,0 +1,2 @@
+{"id":"dfir-d-unrelated-change","timestamp":"2026-10-20T17:00:30Z","asset":"lab-host-d","subject":"lab-user-d","session":"lab-session-g","process":"lab-process-d","kind":"approved_lab_change"}
+{"id":"dfir-b-change","timestamp":"2026-10-20T15:00:30Z","asset":"lab-host-b","subject":"lab-user-b","session":"lab-session-b","process":"lab-process-b","kind":"approved_lab_change"}

@@ -1,0 +1,50 @@
+[
+  {
+    "rule": "DFIR-01",
+    "anchor": "dfir-a-process",
+    "positive": true,
+    "rationale": "Scenario stipulates unfamiliar sign-in associated with a process requiring examination."
+  },
+  {
+    "rule": "DFIR-02",
+    "anchor": "dfir-a-process",
+    "positive": true,
+    "rationale": "Scenario stipulates related file and outbound activity requiring review; no actual transfer established."
+  },
+  {
+    "rule": "DFIR-01",
+    "anchor": "dfir-b-process",
+    "positive": false,
+    "rationale": "Approved maintenance in the exact lab session explains this activity."
+  },
+  {
+    "rule": "DFIR-02",
+    "anchor": "dfir-b-process",
+    "positive": false,
+    "rationale": "Expected maintenance destination; no stipulated suspicious outbound activity."
+  },
+  {
+    "rule": "DFIR-01",
+    "anchor": "dfir-c-process",
+    "positive": true,
+    "rationale": "Scenario stipulates related identity concern, but correct-session authentication telemetry is absent."
+  },
+  {
+    "rule": "DFIR-02",
+    "anchor": "dfir-c-process",
+    "positive": false,
+    "rationale": "Unreviewed network record lacks a stipulated linked file event."
+  },
+  {
+    "rule": "DFIR-01",
+    "anchor": "dfir-d-process",
+    "positive": false,
+    "rationale": "Scenario author stipulates legitimate activity but matching change documentation is missing."
+  },
+  {
+    "rule": "DFIR-02",
+    "anchor": "dfir-d-process",
+    "positive": false,
+    "rationale": "Expected destination; no stipulated suspicious file/network sequence."
+  }
+]

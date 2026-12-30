@@ -1,0 +1,4 @@
+{"id":"dfir-d-network","timestamp":"2026-10-20T17:04:00Z","asset":"lab-host-d","subject":"lab-user-d","session":"lab-session-d","process":"lab-process-d","kind":"connection_observed","destination":"maintenance.example.test"}
+{"id":"dfir-c-network","timestamp":"2026-10-20T16:04:00Z","asset":"lab-host-c","subject":"lab-user-c","session":"lab-session-c","process":"lab-process-c","kind":"connection_observed","destination":"review.example.test"}
+{"id":"dfir-b-network","timestamp":"2026-10-20T15:04:00Z","asset":"lab-host-b","subject":"lab-user-b","session":"lab-session-b","process":"lab-process-b","kind":"connection_observed","destination":"maintenance.example.test"}
+{"id":"dfir-a-network","timestamp":"2026-10-20T14:04:00Z","asset":"lab-host-a","subject":"lab-user-a","session":"lab-session-a","process":"lab-process-a","kind":"connection_observed","destination":"review.example.test"}

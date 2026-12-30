@@ -1,0 +1,4 @@
+# The fixture checksums depend on exact preserved bytes, including line endings.
+fixtures/*.jsonl text eol=lf
+fixtures/*.json text eol=lf
+fixtures/*.txt -text

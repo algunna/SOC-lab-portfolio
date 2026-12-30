@@ -1,0 +1,5 @@
+{"id":"dfir-a-routine-auth","timestamp":"2026-10-20T13:45:00Z","asset":"lab-host-a","subject":"lab-user-a","session":"lab-session-f","outcome":"success","context":"routine"}
+{"id":"dfir-d-auth","timestamp":"2026-10-20T17:00:00Z","asset":"lab-host-d","subject":"lab-user-d","session":"lab-session-d","outcome":"success","context":"unfamiliar"}
+{"id":"dfir-c-unrelated-auth","timestamp":"2026-10-20T16:00:00Z","asset":"lab-host-c","subject":"lab-user-c","session":"lab-session-e","outcome":"success","context":"unfamiliar"}
+{"id":"dfir-b-auth","timestamp":"2026-10-20T15:00:00Z","asset":"lab-host-b","subject":"lab-user-b","session":"lab-session-b","outcome":"success","context":"unfamiliar"}
+{"id":"dfir-a-auth","timestamp":"2026-10-20T14:00:00Z","asset":"lab-host-a","subject":"lab-user-a","session":"lab-session-a","outcome":"success","context":"unfamiliar"}
